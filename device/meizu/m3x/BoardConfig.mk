@@ -124,3 +124,8 @@ TARGET_SYSTEM_PROP := $(DEVICE_PATH)/system.prop
 
 # Seccomp (BoardConfigCommon points at $(DEVICE_PATH)/seccomp; ours lives in the common tree)
 BOARD_SECCOMP_POLICY := $(COMMON_PATH)/seccomp
+
+# Legacy blob tree copies stock MTK binaries to system/bin paths that also carry
+# AOSP module install rules (pppd, uiautomator, ...). Let the later copy rule
+# win instead of chasing every collision one CI run at a time.
+BUILD_BROKEN_DUP_RULES := true

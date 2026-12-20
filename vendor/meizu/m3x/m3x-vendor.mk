@@ -80,6 +80,7 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/bin/nvram_daemon:$(TARGET_COPY_OUT_SYSTEM)/bin/nvram_daemon \
     vendor/meizu/m3x/proprietary/bin/orientationd:$(TARGET_COPY_OUT_SYSTEM)/bin/orientationd \
     vendor/meizu/m3x/proprietary/bin/ppl_agent:$(TARGET_COPY_OUT_SYSTEM)/bin/ppl_agent \
+    vendor/meizu/m3x/proprietary/bin/pppd:$(TARGET_COPY_OUT_SYSTEM)/bin/pppd \
     vendor/meizu/m3x/proprietary/bin/pppd_dt:$(TARGET_COPY_OUT_SYSTEM)/bin/pppd_dt \
     vendor/meizu/m3x/proprietary/bin/pq:$(TARGET_COPY_OUT_SYSTEM)/bin/pq \
     vendor/meizu/m3x/proprietary/bin/program_binary_service:$(TARGET_COPY_OUT_SYSTEM)/bin/program_binary_service \
