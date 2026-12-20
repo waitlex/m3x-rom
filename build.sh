@@ -116,6 +116,27 @@ cp -R "$PROJECT_DIR/vendor/meizu/m3x" vendor/meizu/m3x
 # MTK kernel DrvGen.py is Python 2 only; use python2 for kernel tooling.
 sed -i 's|\$(python) \$(DRVGEN_TOOL)|python2 $(DRVGEN_TOOL)|' kernel/mediatek/mt6757/scripts/drvgen/drvgen.mk
 sed -i 's|^PYTHON[[:space:]]*=[[:space:]]*python$|PYTHON = python2|' kernel/mediatek/mt6757/Makefile
+# Kernel 3.18 arm64 uapi sigcontext.h uses __uint128_t, undefined for 32-bit
+# ARM clang; generated_kernel_headers is exported to arm modules too.
+python3 - <<'PY'
+p = "kernel/mediatek/mt6757/arch/arm64/include/uapi/asm/sigcontext.h"
+s = open(p).read()
+needle = "#include <linux/types.h>\n"
+add = needle + """
+#ifndef __aarch64__
+typedef struct {
+\t__u64 lo;
+\t__u64 hi;
+} __attribute__((aligned(16))) __uint128_t;
+#endif
+"""
+if "typedef struct" not in s:
+    assert needle in s
+    open(p, "w").write(s.replace(needle, add, 1))
+    print("patched sigcontext.h")
+else:
+    print("sigcontext.h already patched")
+PY
 
 # ---------------------------------------------------------------------------
 # 3. Build

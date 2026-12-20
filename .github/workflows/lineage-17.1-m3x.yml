@@ -110,6 +110,28 @@ jobs:
           sed -i 's|\$(python) \$(DRVGEN_TOOL)|python2 $(DRVGEN_TOOL)|' kernel/mediatek/mt6757/scripts/drvgen/drvgen.mk
           sed -i 's|^PYTHON[[:space:]]*=[[:space:]]*python$|PYTHON = python2|' kernel/mediatek/mt6757/Makefile
           grep -n "python2" kernel/mediatek/mt6757/scripts/drvgen/drvgen.mk kernel/mediatek/mt6757/Makefile
+          # Kernel 3.18 arm64 uapi sigcontext.h uses __uint128_t, which clang
+          # for 32-bit ARM does not define. generated_kernel_headers is also
+          # exported to arm modules (libtinycompress), so add a fallback type.
+          python3 - <<'PY'
+          p = "kernel/mediatek/mt6757/arch/arm64/include/uapi/asm/sigcontext.h"
+          s = open(p).read()
+          needle = "#include <linux/types.h>\n"
+          add = needle + """
+          #ifndef __aarch64__
+          typedef struct {
+          \t__u64 lo;
+          \t__u64 hi;
+          } __attribute__((aligned(16))) __uint128_t;
+          #endif
+          """
+          if "typedef struct" not in s:
+              assert needle in s
+              open(p, "w").write(s.replace(needle, add, 1))
+              print("patched sigcontext.h")
+          else:
+              print("sigcontext.h already patched")
+          PY
 
       - name: Build lineage-17.1 (userdebug)
         run: |
