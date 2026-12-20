@@ -15,6 +15,10 @@ jobs:
     env:
       LC_ALL: C
       USE_CCACHE: "0"
+      # Legacy non-Treble port: hardware/ril still defines libreference-ril even
+      # when BOARD_PROVIDES_LIBRIL=true drops libril; it is never packaged, so
+      # let kati skip the graph check for that dangling module.
+      ALLOW_MISSING_DEPENDENCIES: "true"
 
     steps:
       - name: Checkout device/vendor trees

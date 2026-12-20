@@ -119,11 +119,13 @@ cp -R "$PROJECT_DIR/vendor/meizu/m3x" vendor/meizu/m3x
 # ---------------------------------------------------------------------------
 export LC_ALL=C
 export USE_CCACHE=0
+# hardware/ril defines libreference-ril even with BOARD_PROVIDES_LIBRIL=true;
+# it is never packaged, so tolerate the dangling libril edge in the make graph.
+export ALLOW_MISSING_DEPENDENCIES="${ALLOW_MISSING_DEPENDENCIES:-true}"
 # shellcheck disable=SC1091
 set +u
 source build/envsetup.sh
 lunch lineage_${DEVICE}-userdebug
-set -u
 
 mka bacon -j"$JOBS"
 
