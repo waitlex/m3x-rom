@@ -25,10 +25,12 @@ endif
 # (radio_bridge, tools, libhidl re-wrappers, Sony rootdir/init packaging and
 # the McTee keystore/gatekeeper symlinks) are intentionally left out.
 ifeq ($(TARGET_DEVICE),m3x)
-include $(LOCAL_PATH)/libshims/Android.mk
-include $(LOCAL_PATH)/omx/Android.mk
-include $(LOCAL_PATH)/wifi_hal/Android.mk
-include $(LOCAL_PATH)/wpa_supplicant_8_lib/Android.mk
-include $(LOCAL_PATH)/vndk/Android.mk
+# Save the root: included makefiles overwrite LOCAL_PATH with their own dir.
+MTK_COMMON_ROOT := $(LOCAL_PATH)
+include $(MTK_COMMON_ROOT)/libshims/Android.mk
+include $(MTK_COMMON_ROOT)/omx/Android.mk
+include $(MTK_COMMON_ROOT)/wifi_hal/Android.mk
+include $(MTK_COMMON_ROOT)/wpa_supplicant_8_lib/Android.mk
+include $(MTK_COMMON_ROOT)/vndk/Android.mk
 include $(CLEAR_VARS)
 endif
