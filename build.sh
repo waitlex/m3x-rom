@@ -113,6 +113,9 @@ rm -rf device/mediatek/mt6757-common device/meizu/m3x vendor/meizu/m3x
 cp -R "$PROJECT_DIR/device/mediatek/mt6757-common" device/mediatek/mt6757-common
 cp -R "$PROJECT_DIR/device/meizu/m3x" device/meizu/m3x
 cp -R "$PROJECT_DIR/vendor/meizu/m3x" vendor/meizu/m3x
+# MTK kernel DrvGen.py is Python 2 only; use python2 for kernel tooling.
+sed -i 's|\$(python) \$(DRVGEN_TOOL)|python2 $(DRVGEN_TOOL)|' kernel/mediatek/mt6757/scripts/drvgen/drvgen.mk
+sed -i 's|^PYTHON[[:space:]]*=[[:space:]]*python$|PYTHON = python2|' kernel/mediatek/mt6757/Makefile
 
 # ---------------------------------------------------------------------------
 # 3. Build

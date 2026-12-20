@@ -73,9 +73,10 @@ jobs:
             echo "bulk apt install failed, retrying one by one"
             for p in $core; do sudo apt-get install -y --no-install-recommends "$p" || echo "skip missing: $p"; done
           }
-          for p in lib32ncurses5-dev lib32ncurses-dev lib32readline-dev libtinfo5; do
+          for p in lib32ncurses5-dev lib32ncurses-dev lib32readline-dev libtinfo5 python2 python2.7; do
             sudo apt-get install -y --no-install-recommends "$p" >/dev/null 2>&1 || true
           done
+          command -v python2 || { echo "ERROR: python2 missing, kernel DrvGen.py is Python 2 only"; exit 1; }
           mkdir -p "$HOME/bin"
           curl -fsSL --retry 3 https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
           chmod a+x "$HOME/bin/repo"
@@ -104,6 +105,11 @@ jobs:
           cp -R "$GITHUB_WORKSPACE/device/mediatek/mt6757-common" device/mediatek/
           cp -R "$GITHUB_WORKSPACE/device/meizu/m3x" device/meizu/
           cp -R "$GITHUB_WORKSPACE/vendor/meizu/m3x" vendor/meizu/
+          # MTK kernel DrvGen.py is Python 2 only; point kernel tooling at python2
+          # (jammy still ships it in universe) instead of the default python3.
+          sed -i 's|\$(python) \$(DRVGEN_TOOL)|python2 $(DRVGEN_TOOL)|' kernel/mediatek/mt6757/scripts/drvgen/drvgen.mk
+          sed -i 's|^PYTHON[[:space:]]*=[[:space:]]*python$|PYTHON = python2|' kernel/mediatek/mt6757/Makefile
+          grep -n "python2" kernel/mediatek/mt6757/scripts/drvgen/drvgen.mk kernel/mediatek/mt6757/Makefile
 
       - name: Build lineage-17.1 (userdebug)
         run: |
