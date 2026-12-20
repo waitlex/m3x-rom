@@ -17,7 +17,7 @@ device/meizu/m3x/                M3X device tree (LOS 17.1)
 vendor/meizu/m3x/                extracted blobs + generated makefiles (213 MB, 640 files)
 local_manifests/m3x.xml          repo local manifest (kernel)
 build.sh                         Linux build driver (repo sync + overlay + mka bacon)
-ci/lineage-17.1-m3x.yml          GitHub Actions build workflow (ubuntu-22.04)
+.github/workflows/lineage-17.1-m3x.yml          GitHub Actions build workflow (ubuntu-22.04)
 tools/gen_proprietary_files.py   regenerates proprietary-files.txt from the live phone
 tools/pull_device_blobs.py       pulls the listed blobs via `su -c cat` into build/dump
 tools/lineage/extract_utils.sh   LineageOS 17.1 extraction helper (vendored, used as-is)
@@ -94,7 +94,7 @@ and <6 GiB RAM+swap up front instead of dying three hours in.
 
 Zero-cost alternative: push this folder to a GitHub repo (it is already
 `git init`-ed with a first commit; `build/` and `refs/` are ignored) and run
-`ci/lineage-17.1-m3x.yml` via workflow_dispatch — ubuntu-22.04 runner with
+`.github/workflows/lineage-17.1-m3x.yml` via workflow_dispatch — ubuntu-22.04 runner with
 aggressive disk cleanup; the runner's 14 GB SSD makes a full `bacon` a long
 shot, see the doc.
 

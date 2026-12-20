@@ -56,7 +56,7 @@ scp builder@<IP>:/home/builder/m3x-rom/lineage-17.1-*-m3x.zip ./m3x-rom/
 
 ## 方案 B（零成本先试）：GitHub Actions 免费 runner
 
-公开仓库的 `ubuntu-22.04` runner 是 4 vCPU / 16 GB / **14 GB SSD**（私有仓库 2 vCPU / 7 GB）。工作流 `ci/lineage-17.1-m3x.yml` 已经做了：
+公开仓库的 `ubuntu-22.04` runner 是 4 vCPU / 16 GB / **14 GB SSD**（私有仓库 2 vCPU / 7 GB）。工作流 `.github/workflows/lineage-17.1-m3x.yml` 已经做了：
 
 - 狠删预装 SDK（dotnet/Android SDK/ghc/CodeQL/swift/JVM/miniconda/docker 等），把根分区可用空间拉到约 55–65 GB；
 - RAM < 8 GB 时自动建 6 GB swap；
