@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Meizu M3X (M682Q, 1080x1920, 480dpi, 3GB RAM) framework resource overlay.
+     Only values that differ from the MT6757 common overlay live here. -->
+<resources>
+    <!-- Adaptive brightness is supported by the MTK alsps sensor. -->
+    <bool name="config_automatic_brightness_available">true</bool>
+
+    <!-- Flyme's mx-led is a small notification LED; keep it non-intrusive. -->
+    <bool name="config_intrusiveNotificationLed">false</bool>
+
+    <!-- Wake the screen when charging is plugged in (stock Flyme behaviour). -->
+    <bool name="config_unplugTurnsOnScreen">false</bool>
+    <bool name="config_supportDoubleTapWake">false</bool>
+
+    <!-- No hardware navigation keys support in framework: M3X has a home key
+         with fingerprint, and Flyme uses capacitive back/menu keys. -->
+    <bool name="config_showNavigationBar">false</bool>
+
+    <!-- Telephony: M3X is dual-SIM DSDS on MTK MD1+MD3. -->
+    <bool name="config_voice_capable">true</bool>
+    <bool name="config_sms_capable">true</bool>
+
+    <!-- Vibrator has no amplitude control. -->
+    <bool name="config_vibratorSupportsAmplitudeControl">false</bool>
+</resources>

@@ -1,0 +1,131 @@
+name: Build LineageOS 17.1 for Meizu M3X (m3x)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    # Public repos get 4 vCPU / 16 GB RAM runners, private repos 2 vCPU / 7 GB.
+    # Both only have a 14 GB SSD, which is the hard limit of this free route:
+    # read docs/BUILD-OPTIONS.md before expecting the first run to finish.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 355
+    env:
+      LC_ALL: C
+      USE_CCACHE: "0"
+
+    steps:
+      - name: Checkout device/vendor trees
+        uses: actions/checkout@v4
+
+      - name: Maximize build space
+        run: |
+          set -x
+          df -h /
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost \
+            /usr/share/swift \
+            /usr/lib/jvm \
+            /opt/microsoft \
+            /usr/share/miniconda \
+            /usr/local/graalvm \
+            /usr/local/.ghcup \
+            /usr/local/share/chromium \
+            /opt/google/chrome \
+            /var/lib/docker \
+            /var/lib/containerd
+          sudo apt-get clean
+          sudo rm -rf /var/lib/apt/lists/*
+          sudo journalctl --vacuum-size=10M || true
+          df -h /
+
+      - name: Add swap if RAM is small
+        run: |
+          free -m
+          mem_mb=$(awk '/MemTotal:/{print int($2/1024)}' /proc/meminfo)
+          if [ "$mem_mb" -lt 8000 ]; then
+            echo "RAM ${mem_mb} MB < 8000 MB, creating 6 GB swap"
+            sudo fallocate -l 6G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=6144 status=none
+            sudo chmod 600 /swapfile
+            sudo mkswap /swapfile >/dev/null
+            sudo swapon /swapfile
+          fi
+          free -m
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          core="bc bison build-essential ccache curl file flex g++-multilib gcc-multilib \
+                git git-lfs gnupg gperf imagemagick lib32z1-dev libelf-dev liblz4-tool \
+                libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils \
+                lzop pngcrush python3 rsync schedtool squashfs-tools unzip wget xsltproc zip zlib1g-dev"
+          sudo apt-get install -y --no-install-recommends $core || {
+            echo "bulk apt install failed, retrying one by one"
+            for p in $core; do sudo apt-get install -y --no-install-recommends "$p" || echo "skip missing: $p"; done
+          }
+          for p in lib32ncurses5-dev lib32ncurses-dev lib32readline-dev libtinfo5; do
+            sudo apt-get install -y --no-install-recommends "$p" >/dev/null 2>&1 || true
+          done
+          mkdir -p "$HOME/bin"
+          curl -fsSL --retry 3 https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
+          chmod a+x "$HOME/bin/repo"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Configure git identity
+        run: |
+          git config --global user.name "m3x-bot"
+          git config --global user.email "m3x-bot@users.noreply.github.com"
+
+      - name: repo init and sync (LineageOS 17.1, shallow)
+        run: |
+          df -h /
+          mkdir -p "$HOME/android/lineage-17.1"
+          cd "$HOME/android/lineage-17.1"
+          repo init -u https://github.com/LineageOS/android.git -b lineage-17.1 --depth=1
+          mkdir -p .repo/local_manifests
+          cp "$GITHUB_WORKSPACE/local_manifests/m3x.xml" .repo/local_manifests/m3x.xml
+          repo sync -c -j4 --force-sync --no-clone-bundle --no-tags
+          df -h /
+
+      - name: Overlay device and vendor trees
+        run: |
+          cd "$HOME/android/lineage-17.1"
+          mkdir -p device/mediatek device/meizu vendor/meizu
+          cp -R "$GITHUB_WORKSPACE/device/mediatek/mt6757-common" device/mediatek/
+          cp -R "$GITHUB_WORKSPACE/device/meizu/m3x" device/meizu/
+          cp -R "$GITHUB_WORKSPACE/vendor/meizu/m3x" vendor/meizu/
+
+      - name: Build lineage-17.1 (userdebug)
+        run: |
+          cd "$HOME/android/lineage-17.1"
+          df -h /
+          set +u
+          source build/envsetup.sh
+          lunch lineage_m3x-userdebug
+          set -u
+          mka bacon -j"$(nproc)"
+          df -h /
+
+      - name: Upload ROM zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: lineage-17.1-m3x
+          path: $HOME/android/lineage-17.1/out/target/product/m3x/lineage-17.1-*-m3x.zip
+          if-no-files-found: error
+
+      - name: Upload boot/recovery images (bring-up debug)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3x-images
+          path: |
+            $HOME/android/lineage-17.1/out/target/product/m3x/boot.img
+            $HOME/android/lineage-17.1/out/target/product/m3x/recovery.img
+            $HOME/android/lineage-17.1/out/target/product/m3x/system.img
+          if-no-files-found: warn

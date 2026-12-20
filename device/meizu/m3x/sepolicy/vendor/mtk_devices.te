@@ -1,0 +1,5 @@
+# MTK consys (WiFi/BT/FM) and CCCI modem shared-memory devices.
+# Only type declarations are needed while the build runs permissive; tighten
+# with per-domain allow rules once the first boot is up.
+type mtk_wmt_device, dev_type;
+type mtk_ccci_device, dev_type;

@@ -1,0 +1,7 @@
+#
+# Copyright (C) 2016 Sony Mobile Communications Inc.
+# All rights, including trade secret rights, reserved.
+#
+
+on init
+    exec u:r:recovery:s0 root root cache system vendor_trimarea graphics -- /sbin/mr

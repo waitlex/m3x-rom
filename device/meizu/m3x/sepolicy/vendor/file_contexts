@@ -1,0 +1,6 @@
+# Meizu M3X device nodes not covered by the common MT6757 policy.
+/dev/wmtWifi         u:object_r:mtk_wmt_device:s0
+/dev/fm              u:object_r:mtk_wmt_device:s0
+/dev/ccci_md_all     u:object_r:mtk_ccci_device:s0
+/dev/ccci_mdx        u:object_r:mtk_ccci_device:s0
+/dev/mtk_fm          u:object_r:mtk_wmt_device:s0

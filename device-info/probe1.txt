@@ -1,0 +1,75 @@
+===BYNAME_LINKS===
+lrwxrwxrwx root     root              2026-12-20 15:00 boot -> /dev/block/mmcblk0p25
+lrwxrwxrwx root     root              2026-12-20 15:00 cache -> /dev/block/mmcblk0p30
+lrwxrwxrwx root     root              2026-12-20 15:00 custom -> /dev/block/mmcblk0p3
+lrwxrwxrwx root     root              2026-12-20 15:00 devinfo -> /dev/block/mmcblk0p17
+lrwxrwxrwx root     root              2026-12-20 15:00 expdb -> /dev/block/mmcblk0p6
+lrwxrwxrwx root     root              2026-12-20 15:00 flashinfo -> /dev/block/mmcblk0p32
+lrwxrwxrwx root     root              2026-12-20 15:00 frp -> /dev/block/mmcblk0p7
+lrwxrwxrwx root     root              2026-12-20 15:00 lk -> /dev/block/mmcblk0p23
+lrwxrwxrwx root     root              2026-12-20 15:00 lk2 -> /dev/block/mmcblk0p24
+lrwxrwxrwx root     root              2026-12-20 15:00 logo -> /dev/block/mmcblk0p26
+lrwxrwxrwx root     root              2026-12-20 15:00 md1arm7 -> /dev/block/mmcblk0p20
+lrwxrwxrwx root     root              2026-12-20 15:00 md1dsp -> /dev/block/mmcblk0p19
+lrwxrwxrwx root     root              2026-12-20 15:00 md1img -> /dev/block/mmcblk0p18
+lrwxrwxrwx root     root              2026-12-20 15:00 md3img -> /dev/block/mmcblk0p21
+lrwxrwxrwx root     root              2026-12-20 15:00 metadata -> /dev/block/mmcblk0p10
+lrwxrwxrwx root     root              2026-12-20 15:00 nvcfg -> /dev/block/mmcblk0p8
+lrwxrwxrwx root     root              2026-12-20 15:00 nvdata -> /dev/block/mmcblk0p9
+lrwxrwxrwx root     root              2026-12-20 15:00 nvram -> /dev/block/mmcblk0p22
+lrwxrwxrwx root     root              2026-12-20 15:00 para -> /dev/block/mmcblk0p2
+lrwxrwxrwx root     root              2026-12-20 15:00 persist -> /dev/block/mmcblk0p14
+lrwxrwxrwx root     root              2026-12-20 15:00 private -> /dev/block/mmcblk0p4
+lrwxrwxrwx root     root              2026-12-20 15:00 proinfo -> /dev/block/mmcblk0p16
+lrwxrwxrwx root     root              2026-12-20 15:00 protect1 -> /dev/block/mmcblk0p11
+lrwxrwxrwx root     root              2026-12-20 15:00 protect2 -> /dev/block/mmcblk0p12
+lrwxrwxrwx root     root              2026-12-20 15:00 recovery -> /dev/block/mmcblk0p1
+lrwxrwxrwx root     root              2026-12-20 15:00 rstinfo -> /dev/block/mmcblk0p5
+lrwxrwxrwx root     root              2026-12-20 15:00 sec1 -> /dev/block/mmcblk0p15
+lrwxrwxrwx root     root              2026-12-20 15:00 seccfg -> /dev/block/mmcblk0p13
+lrwxrwxrwx root     root              2026-12-20 15:00 system -> /dev/block/mmcblk0p29
+lrwxrwxrwx root     root              2026-12-20 15:00 tee1 -> /dev/block/mmcblk0p27
+lrwxrwxrwx root     root              2026-12-20 15:00 tee2 -> /dev/block/mmcblk0p28
+lrwxrwxrwx root     root              2026-12-20 15:00 userdata -> /dev/block/mmcblk0p31
+===CMDLINE===
+console=tty0 console=ttyMT0,921600n1 root=/dev/ram vmalloc=496M slub_max_order=0 slub_debug=O androidboot.hardware=mt6757 maxcpus=8 androidboot.verifiedbootstate=orange bootopt=64S3,32N2,64N2 lcm=1-ft8716_fhd_vdo_sharp fps=6037 vram=29229056 printk.disable_uart=1 bootprof.pl_t=2537 bootprof.lk_t=6923 boot_reason=4 androidboot.serialno=M92QACPTWY3CB androidboot.bootreason=wdt_by_pass_pwk gpt=1 androidboot.opt_md1_support=12 androidboot.opt_md3_support=2 androidboot.opt_c2k_support=1 androidboot.opt_c2k_lte_mode=2 androidboot.opt_irat_support=1 androidboot.opt_lte_support=1 androidboot.opt_using_default=1 androidboot.opt_eccci_c2k=1 usb2jtag_mode=0 verify_rpmbkey=0
+===VENDOR_TREE===
+etc
+lib
+lib64
+===VENDOR_LIB_FILES===
+3
+===VENDOR_ETC===
+dirac_types.xml
+diracmobile.config
+nxp
+===FIRMWARE===
+ROMv2_lm_patch_1_0_hdr.bin
+ROMv2_lm_patch_1_1_hdr.bin
+WIFI_RAM_CODE_6755
+WMT_SOC.cfg
+catcher_filter_1_ulwctg_n.bin
+catcher_filter_3_3g_n.bin
+em_filter_1_ulwctg_n.bin
+modem_3_3g_n.img
+pcm_deepidle.bin
+pcm_deepidle_by_mp1.bin
+pcm_deepidle_lpddr4.bin
+pcm_deepidle_lpddr4_by_mp1.bin
+pcm_mcdi_ddrdfs.bin
+pcm_mcdi_ddrdfs_lpddr4.bin
+pcm_sodi_ddrdfs.bin
+pcm_sodi_ddrdfs_by_mp1.bin
+pcm_sodi_ddrdfs_lpddr4.bin
+pcm_sodi_ddrdfs_lpddr4_by_mp1.bin
+pcm_suspend.bin
+pcm_suspend_by_mp1.bin
+23
+===KERNEL===
+Linux localhost 3.18.31-user-g27f105c-cI789519c #1 SMP PREEMPT Thu Apr 6 16:06:11 CST 2017 aarch64
+0
+===MODULES_LOADED===
+lsmod: No file /proc/modules: No such file or directory
+===PANEL===
+lcd-backlight mx-led 
+0-0011 0-0021 0-0038 0-0047 1-0030 1-0048 1-0052 1-0060 1-006a 1-006b 1-0070 2-000c 2-001a 2-0036 3-0034 3-006b 4-0063 5-006b i2c-0 i2c-1 i2c-2 i2c-3 i2c-4 i2c-5 i2c-6 i2c-7 i2c-8 

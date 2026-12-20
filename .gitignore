@@ -1,0 +1,7 @@
+# local scratch / outputs that must not be pushed (CI only needs the trees)
+build/
+refs/
+tree/
+*.zip
+*.tar.gz
+.DS_Store

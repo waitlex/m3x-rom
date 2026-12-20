@@ -1,0 +1,22 @@
+# Minimal M3X init glue, imported by the common MTK init scripts.
+# Kept tiny on purpose: the heavy lifting is in the common mt6757-common
+# rootdir (init.mt6757.rc / init.modem.rc / init.connectivity.rc).
+
+on early-init
+    # MTK connectivity combo (WiFi/BT/FM) control node
+    chown system system /dev/wmtWifi
+    chmod 0660 /dev/wmtWifi
+
+on boot
+    # Flyme stock exposes the FM tuner through the same combo chip
+    chown system media /dev/fm
+    chmod 0660 /dev/fm
+
+service mtk_wmt_patch /system/bin/wmt_loader
+    class late_start
+    user root
+    oneshot
+    disabled
+
+on property:sys.boot_completed=1
+    start mtk_wmt_patch

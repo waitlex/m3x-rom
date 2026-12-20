@@ -1,0 +1,72 @@
+# Meizu M3X (M682Q / mt6757) - properties merged into system/build.prop
+# Values verified on Flyme 5.2.8.3A (Android 6.0.1) 2026-12-20.
+
+# RIL (stock MTK c6m_3rild stack, dual-SIM MD1+MD3)
+rild.libpath=mtk-ril.so
+rild.libargs=-d /dev/ttyC0
+ro.mtk_ril_mode=c6m_3rild
+ro.mtk_dual_mic_support=1
+ro.telephony.sim.count=2
+persist.radio.multisim.config=dsds
+persist.radio.default.sim=0
+ril.first.md=1
+ril.flightmode.poweroffMD=0
+ril.telephony.mode=0
+ro.mtk_lte_support=1
+ro.mtk_ims_support=1
+persist.mtk_ims_support=0
+persist.mtk_volte_support=0
+persist.mtk_vilte_support=0
+ro.mtk_gps_support=1
+ro.mtk_wlan_support=1
+ro.mtk_bt_support=1
+ro.mtk_agps_app=1
+ro.mediatek.version.sdk=4
+ro.mediatek.platform=MT6757
+ro.mediatek.chip_ver=S01
+ro.board.platform=mt6757
+ro.hardware=mt6757
+ro.boot.hardware=mt6757
+
+# Hardware features
+ro.mtk_emmc_support=1
+ro.mtk_shared_sdcard=1
+ro.sys.sdcardfs=1
+ro.frp.pst=/dev/block/platform/mtk-msdc.0/11230000.msdc0/by-name/frp
+ro.hardware.egl=mali
+ro.opengles.version=196610
+ro.camera.sound.forced=0
+ro.audio.silent=0
+ro.audio.para.version=AUDIO_LXF_L3511_A01_20180305_V03
+
+# WiFi
+wifi.interface=wlan0
+wifi.tethering.interface=ap0
+wifi.direct.interface=p2p0
+ro.mediatek.wlan.wsc=1
+ro.mediatek.wlan.p2p=1
+mediatek.wlan.chip=CONSYS_MT6757
+mediatek.wlan.module.postfix=_consys_mt6757
+
+# Display: 1080x1920, 480 dpi (wm density / ro.sf.lcd_density on stock)
+ro.sf.lcd_density=480
+persist.sys.usb.config=mtp,adb
+
+# Audio / camera legacy config paths
+ro.camera.sound.forced=0
+media.settings.xml=/vendor/etc/media_profiles.xml
+persist.vendor.media.swenc_rgba=true
+ro.vendor.audio.force_legacy_routing=true
+ro.vendor.radio.repoll_call_state=true
+
+# Legacy MediaTek logging / AEE daemons
+ro.mtk_log_hide_gps=1
+ro.mtk_deinterlace_support=1
+persist.mtk.datashaping.support=1
+persist.datashaping.alarmgroup=1
+persist.log.tag.CdmaMoSms=I
+persist.log.tag.CdmaMtSms=I
+
+# Trustonic TEE is present on stock (init.trustonic.rc, tee1/tee2); fence
+# keep it available for gatekeeper/fingerprint once the HAL chain is ported.
+ro.mtk_trustonic_tee_support=1

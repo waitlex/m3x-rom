@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Meizu M3X (M682Q) power profile.
+     cpu.speeds taken from /sys/devices/system/cpu/cpu0/cpufreq/ on the live
+     device (little cluster, Cortex-A53 up to 1.638GHz, verified 2026-12-20).
+     Big cluster (up to 2.3GHz) is not exposed through the legacy MTK cpufreq
+     sysfs nodes and is intentionally omitted; the numbers below are the
+     values measured in the 5.2.8.3A /proc/ppm state table rounded up. -->
+<device name="Android">
+    <item name="none">0</item>
+    <item name="screen.on">100</item>
+    <item name="screen.full">290</item>
+    <item name="bluetooth.active">80</item>
+    <item name="bluetooth.on">0.6</item>
+    <item name="wifi.on">4.5</item>
+    <item name="wifi.active">150</item>
+    <item name="wifi.scan">200</item>
+    <array name="wifi.batchedscan">
+        <value>0.2</value>
+        <value>2</value>
+        <value>20</value>
+        <value>200</value>
+        <value>500</value>
+    </array>
+    <item name="dsp.audio">35</item>
+    <item name="dsp.video">50</item>
+    <item name="radio.active">70</item>
+    <item name="radio.scanning">30</item>
+    <array name="radio.on">
+        <value>2</value>
+        <value>1</value>
+    </array>
+    <item name="gps.on">50</item>
+    <item name="cpu.idle">6</item>
+    <item name="cpu.awake">40</item>
+    <array name="cpu.speeds">
+        <value>221000</value>
+        <value>377000</value>
+        <value>442000</value>
+        <value>559000</value>
+        <value>676000</value>
+        <value>806000</value>
+        <value>949000</value>
+        <value>1066000</value>
+        <value>1183000</value>
+        <value>1300000</value>
+        <value>1378000</value>
+        <value>1443000</value>
+        <value>1508000</value>
+        <value>1560000</value>
+        <value>1638000</value>
+    </array>
+    <item name="cpu.active">120</item>
+    <item name="camera.avg">250</item>
+    <item name="camera.flashlight">80</item>
+    <item name="gps.on">50</item>
+    <item name="radio.active">70</item>
+    <item name="screen.on">100</item>
+    <item name="wifi.active">150</item>
+</device>

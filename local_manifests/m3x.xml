@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Local manifest for the Meizu M3X (m3x) LineageOS 17.1 build.
+
+  Drop into .repo/local_manifests/m3x.xml after:
+      repo init -u https://github.com/LineageOS/android.git -b lineage-17.1
+
+  The device trees (device/mediatek/mt6757-common, device/meizu/m3x) and the
+  extracted vendor tree (vendor/meizu/m3x) live in this repository and are
+  copied into the source tree by build.sh; only the kernel comes from GitHub.
+-->
+<manifest>
+  <remote  name="m3x-gh"       fetch="https://github.com/" />
+  <remote  name="m3x-ghproxy"  fetch="https://gh-proxy.com/https://github.com/" />
+
+  <!-- MT6757 (Helio P20) 3.18 kernel, generic Meizu / MTK tree. cm-14.1 is
+       the newest branch in this repo; the XA1 lineage-17.1 tree uses the same
+       kernel generation, so only DTS/defconfig work is expected here. -->
+  <project path="kernel/mediatek/mt6757"
+           name="LCM-MTK/android_kernel_mediatek_mt6757"
+           remote="m3x-gh"
+           revision="cm-14.1"
+           clone-depth="1" />
+</manifest>
