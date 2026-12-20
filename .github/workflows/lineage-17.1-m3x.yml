@@ -108,7 +108,6 @@ jobs:
           set +u
           source build/envsetup.sh
           lunch lineage_m3x-userdebug
-          set -u
           mka bacon -j"$(nproc)"
           df -h /
 
