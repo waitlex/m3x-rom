@@ -11,7 +11,7 @@ jobs:
     # Both only have a 14 GB SSD, which is the hard limit of this free route:
     # read docs/BUILD-OPTIONS.md before expecting the first run to finish.
     runs-on: ubuntu-22.04
-    timeout-minutes: 355
+    timeout-minutes: 358
     env:
       LC_ALL: C
       USE_CCACHE: "0"
