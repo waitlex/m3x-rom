@@ -43,7 +43,17 @@ jobs:
             /usr/local/share/chromium \
             /opt/google/chrome \
             /var/lib/docker \
-            /var/lib/containerd
+            /var/lib/containerd \
+            /opt/hostedtoolcache \
+            /usr/share/az_* \
+            /usr/local/share/powershell \
+            /usr/local/aws-sam-cli \
+            /opt/pipx \
+            /usr/lib/mono \
+            /usr/share/mono \
+            /usr/share/doc \
+            /usr/share/man \
+            /usr/local/lib/node_modules
           sudo apt-get clean
           sudo rm -rf /var/lib/apt/lists/*
           sudo journalctl --vacuum-size=10M || true
@@ -96,6 +106,13 @@ jobs:
           mkdir -p .repo/local_manifests
           cp "$GITHUB_WORKSPACE/local_manifests/m3x.xml" .repo/local_manifests/m3x.xml
           repo sync -c -j4 --force-sync --no-clone-bundle --no-tags
+          # repo sync leaves ~66 GB on disk; `.repo` alone is tens of GB of git
+          # objects the build never reads. Drop it (and dangling .git links)
+          # so out/ has room to finish the last 4% and the OTA package.
+          du -sh .repo || true
+          rm -rf .repo
+          find . -maxdepth 6 -name .git -type l -delete
+          command -v python3 && python3 -V
           df -h /
 
       - name: Overlay device and vendor trees

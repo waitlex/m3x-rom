@@ -132,3 +132,8 @@ BOARD_SECCOMP_POLICY := $(COMMON_PATH)/seccomp
 # AOSP module install rules (pppd, uiautomator, ...). Let the later copy rule
 # win instead of chasing every collision one CI run at a time.
 BUILD_BROKEN_DUP_RULES := true
+
+# Disk + time budget on the free 14 GB-SSD runner: only preopt the boot image
+# and system server (same mode eng builds use). Other apps JIT at runtime,
+# which is fine for bring-up and saves several GB of odex/vdex in out/.
+WITH_DEXPREOPT_BOOT_IMG_AND_SYSTEM_SERVER_ONLY := true
