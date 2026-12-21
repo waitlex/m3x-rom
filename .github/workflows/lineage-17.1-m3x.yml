@@ -176,12 +176,13 @@ jobs:
           lunch lineage_m3x-userdebug
           mka bacon -j"$(nproc)"
           df -h /
+          ls -lh out/target/product/m3x/*.zip out/target/product/m3x/*.img || true
 
       - name: Upload ROM zip
         uses: actions/upload-artifact@v4
         with:
           name: lineage-17.1-m3x
-          path: $HOME/android/lineage-17.1/out/target/product/m3x/lineage-17.1-*-m3x.zip
+          path: /home/runner/android/lineage-17.1/out/target/product/m3x/lineage-17.1-*-m3x.zip
           if-no-files-found: error
 
       - name: Upload boot/recovery images (bring-up debug)
@@ -190,7 +191,7 @@ jobs:
         with:
           name: m3x-images
           path: |
-            $HOME/android/lineage-17.1/out/target/product/m3x/boot.img
-            $HOME/android/lineage-17.1/out/target/product/m3x/recovery.img
-            $HOME/android/lineage-17.1/out/target/product/m3x/system.img
+            /home/runner/android/lineage-17.1/out/target/product/m3x/boot.img
+            /home/runner/android/lineage-17.1/out/target/product/m3x/recovery.img
+            /home/runner/android/lineage-17.1/out/target/product/m3x/system.img
           if-no-files-found: warn
