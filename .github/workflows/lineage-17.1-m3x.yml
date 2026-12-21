@@ -106,6 +106,23 @@ jobs:
           mkdir -p .repo/local_manifests
           cp "$GITHUB_WORKSPACE/local_manifests/m3x.xml" .repo/local_manifests/m3x.xml
           repo sync -c -j4 --force-sync --no-clone-bundle --no-tags
+          # LineageOS ships WebView as a Git LFS prebuilt (android_external_
+          # chromium-webview_prebuilt_arm64, 263 MB real APK vs 134-byte LFS
+          # pointer). repo does not smudge LFS, and veridex rejects the pointer
+          # at 99% of the build, so materialise it before `.repo` is dropped.
+          cd external/chromium-webview/prebuilt/arm64
+          git lfs install --local
+          git lfs pull
+          python3 - <<'PY'
+          import sys
+          p = "webview.apk"
+          b = open(p, "rb").read(4)
+          if b != b"PK\x03\x04":
+              sys.exit("webview.apk is not a zip (LFS pointer not materialised?): %r" % b)
+          import os
+          print("webview.apk OK:", os.path.getsize(p), "bytes")
+          PY
+          cd "$HOME/android/lineage-17.1"
           # repo sync leaves ~66 GB on disk; `.repo` alone is tens of GB of git
           # objects the build never reads. Drop it (and dangling .git links)
           # so out/ has room to finish the last 4% and the OTA package.

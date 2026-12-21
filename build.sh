@@ -100,6 +100,8 @@ if [ "$NO_SYNC" -eq 0 ]; then
     mkdir -p .repo/local_manifests
     cp -f "$PROJECT_DIR/local_manifests/m3x.xml" .repo/local_manifests/m3x.xml
     repo sync -c -j"$SYNC_JOBS" --force-sync --no-clone-bundle --no-tags
+    # WebView prebuilt is Git LFS; repo does not smudge it.
+    ( cd external/chromium-webview/prebuilt/arm64 && git lfs install --local && git lfs pull )
 fi
 
 [ "$SYNC_ONLY" -eq 1 ] && { echo "sync done: $LINEAGE_SRC"; exit 0; }
