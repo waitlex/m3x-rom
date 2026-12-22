@@ -53,7 +53,7 @@ jobs:
           make mz6757_66_92_m_defconfig 2>&1 | tee ../config.log
           grep -E "ANDROID_BINDER|SELINUX" .config | head -20
           set -o pipefail
-          make Image.gz-dtb -j"$(nproc)" 2>&1 | tee ../build.log | tail -80
+          make Image.gz-dtb -j"$(nproc)" HOSTCFLAGS="-Wall -Wmissing-prototypes -Wstrict-prototypes -O2 -fomit-frame-pointer -fcommon" 2>&1 | tee ../build.log | tail -80
           ls -l arch/arm64/boot/Image.gz-dtb arch/arm64/boot/Image.gz arch/arm64/boot/Image 2>/dev/null || true
 
       - name: Upload kernel artifact
