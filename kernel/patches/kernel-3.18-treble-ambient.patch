@@ -1,5 +1,5 @@
 diff --git a/arch/arm64/configs/mz6757_66_92_m_defconfig b/arch/arm64/configs/mz6757_66_92_m_defconfig
-index 81892337..c724246d 100644
+index 81892337..f0861d28 100644
 --- a/arch/arm64/configs/mz6757_66_92_m_defconfig
 +++ b/arch/arm64/configs/mz6757_66_92_m_defconfig
 @@ -199,7 +199,7 @@ CONFIG_CUSTOM_KERNEL_HDMI="Sii8348"
@@ -7,7 +7,7 @@ index 81892337..c724246d 100644
  CONFIG_MTK_JPEG=y
  CONFIG_MTK_LCM=y
 -CONFIG_CUSTOM_KERNEL_LCM="nt35695_fhd_dsi_cmd_truly_nt50358"
-+CONFIG_CUSTOM_KERNEL_LCM="nt35695_fhd_dsi_cmd_truly_nt50358,ft8716_fhd_vdo_sharp"
++CONFIG_CUSTOM_KERNEL_LCM="nt35695_fhd_dsi_cmd_truly_nt50358 ft8716_fhd_vdo_sharp"
  CONFIG_MTK_LENS=y
  CONFIG_MTK_LENS_DUMMYLENS_SUPPORT=y
  CONFIG_MTK_LENS_AK7371AF_SUPPORT=y
@@ -9984,10 +9984,10 @@ index 07bd5d3e..8c2b8ce0 100644
  
 diff --git a/drivers/staging/android/binder_alloc.c b/drivers/staging/android/binder_alloc.c
 new file mode 100644
-index 00000000..13e5d236
+index 00000000..c2aac075
 --- /dev/null
 +++ b/drivers/staging/android/binder_alloc.c
-@@ -0,0 +1,1012 @@
+@@ -0,0 +1,1013 @@
 +/* binder_alloc.c
 + *
 + * Android IPC Subsystem
@@ -10950,7 +10950,8 @@ index 00000000..13e5d236
 +	return LRU_REMOVED_RETRY;
 +
 +err_down_write_mmap_sem_failed:
-+	mmput_async(mm);
++	/* 3.18 has no mmput_async(); synchronous mmput is fine here */
++	mmput(mm);
 +err_mmget:
 +err_page_already_freed:
 +	mutex_unlock(&alloc->mutex);
