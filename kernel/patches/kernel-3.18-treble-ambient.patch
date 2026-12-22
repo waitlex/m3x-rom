@@ -11706,6 +11706,21 @@ index 933ff2a9..3fc82ff5 100644
 +# define PR_CAP_AMBIENT_CLEAR_ALL	4
 +
  #endif /* _LINUX_PRCTL_H */
+diff --git a/scripts/Makefile.build b/scripts/Makefile.build
+index 649ce684..c47fd83d 100644
+--- a/scripts/Makefile.build
++++ b/scripts/Makefile.build
+@@ -52,6 +52,10 @@ endif
+ 
+ include scripts/Makefile.lib
+ 
++# M3X: many MTK Makefiles use #include <local.h> without adding their own dir;
++# make kbuild always search the current source directory.
++ccflags-y += -I$(srctree)/$(src) -I$(objtree)/$(src)
++
+ ifdef host-progs
+ ifneq ($(hostprogs-y),$(host-progs))
+ $(warning kbuild: $(obj)/Makefile - Usage of host-progs is deprecated. Please replace with hostprogs-y!)
 diff --git a/scripts/drvgen/drvgen.mk b/scripts/drvgen/drvgen.mk
 index 551d87c5..83cd745e 100644
 --- a/scripts/drvgen/drvgen.mk
