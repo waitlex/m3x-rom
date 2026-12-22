@@ -9,6 +9,8 @@ jobs:
   kernel:
     runs-on: ubuntu-22.04
     timeout-minutes: 120
+    permissions:
+      contents: write
     env:
       LC_ALL: C
     steps:
@@ -68,3 +70,23 @@ jobs:
             config.log
             KERNEL_REV
           if-no-files-found: warn
+
+      - name: Publish logs and kernel to kernel-out branch
+        if: always()
+        run: |
+          set -e
+          rm -rf /tmp/kout && mkdir -p /tmp/kout
+          cp build.log config.log KERNEL_REV /tmp/kout/ 2>/dev/null || true
+          cp kernel-src/arch/arm64/boot/Image.gz-dtb /tmp/kout/ 2>/dev/null || true
+          cp kernel-src/arch/arm64/boot/Image.gz /tmp/kout/ 2>/dev/null || true
+          cp kernel-src/arch/arm64/boot/Image /tmp/kout/ 2>/dev/null || true
+          cp kernel-src/.config /tmp/kout/defconfig.used 2>/dev/null || true
+          cp kernel-src/arch/arm64/boot/dts/mz6757_66_92_m.dtb /tmp/kout/ 2>/dev/null || true
+          ls -la /tmp/kout
+          cd /tmp/kout
+          git init -q
+          git config user.name m3x-bot
+          git config user.email m3x-bot@users.noreply.github.com
+          git add -A
+          git commit -q -m "kernel-out $(date -u +%Y%m%dT%H%M%SZ) run=${GITHUB_RUN_ID}" || true
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/waitlex/m3x-rom.git" HEAD:refs/heads/kernel-out
