@@ -45,10 +45,10 @@ index de5a5436..c0bd061e 100644
  ifeq ($(CONFIG_ARCH_MT6757),y)
 diff --git a/drivers/misc/mediatek/lcm/ft8716_fhd_vdo_sharp/Makefile b/drivers/misc/mediatek/lcm/ft8716_fhd_vdo_sharp/Makefile
 new file mode 100644
-index 00000000..06525afa
+index 00000000..9b229768
 --- /dev/null
 +++ b/drivers/misc/mediatek/lcm/ft8716_fhd_vdo_sharp/Makefile
-@@ -0,0 +1,11 @@
+@@ -0,0 +1,13 @@
 +#
 +# Makefile for misc devices that really don't fit anywhere else.
 +#
@@ -56,16 +56,18 @@ index 00000000..06525afa
 +
 +obj-y += ft8716_fhd_vdo_sharp.o
 +
++ccflags-y += -Wno-error -Wno-unused-variable -Wno-unused-function
++
 +
 +ccflags-$(CONFIG_MTK_LCM) += -I$(srctree)/drivers/misc/mediatek/lcm/inc
 +
 +
 diff --git a/drivers/misc/mediatek/lcm/ft8716_fhd_vdo_sharp/ft8716_fhd_vdo_sharp.c b/drivers/misc/mediatek/lcm/ft8716_fhd_vdo_sharp/ft8716_fhd_vdo_sharp.c
 new file mode 100644
-index 00000000..1870231b
+index 00000000..8a5170fc
 --- /dev/null
 +++ b/drivers/misc/mediatek/lcm/ft8716_fhd_vdo_sharp/ft8716_fhd_vdo_sharp.c
-@@ -0,0 +1,535 @@
+@@ -0,0 +1,537 @@
 +#ifndef BUILD_LK
 +#include <linux/string.h>
 +#include <linux/kernel.h>
@@ -149,8 +151,10 @@ index 00000000..1870231b
 +#endif
 +
 +#define set_gpio_lcd_bias_enp(cmd) lcm_util.set_gpio_lcd_enp_bias(cmd)
++#ifdef BUILD_LK
 +#define set_gpio_lcd_bias_enn(cmd) lcm_util.set_gpio_lcd_enn_bias(cmd)
 +#define set_gpio_lcd_vddi18(cmd) lcm_util.set_gpio_lcd_vddi18(cmd)
++#endif
 +#define ESD_CHECK
 +
 +#ifndef BUILD_LK
