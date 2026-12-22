@@ -64,10 +64,10 @@ index 00000000..9b229768
 +
 diff --git a/drivers/misc/mediatek/lcm/ft8716_fhd_vdo_sharp/ft8716_fhd_vdo_sharp.c b/drivers/misc/mediatek/lcm/ft8716_fhd_vdo_sharp/ft8716_fhd_vdo_sharp.c
 new file mode 100644
-index 00000000..8a5170fc
+index 00000000..abd274d0
 --- /dev/null
 +++ b/drivers/misc/mediatek/lcm/ft8716_fhd_vdo_sharp/ft8716_fhd_vdo_sharp.c
-@@ -0,0 +1,537 @@
+@@ -0,0 +1,541 @@
 +#ifndef BUILD_LK
 +#include <linux/string.h>
 +#include <linux/kernel.h>
@@ -154,6 +154,10 @@ index 00000000..8a5170fc
 +#ifdef BUILD_LK
 +#define set_gpio_lcd_bias_enn(cmd) lcm_util.set_gpio_lcd_enn_bias(cmd)
 +#define set_gpio_lcd_vddi18(cmd) lcm_util.set_gpio_lcd_vddi18(cmd)
++#else
++/* MT6757 LCM_UTIL_FUNCS has no enn_bias/vddi18 callbacks; panel rails are DTS/pinctrl driven */
++#define set_gpio_lcd_bias_enn(cmd) do { (void)(cmd); } while (0)
++#define set_gpio_lcd_vddi18(cmd) do { (void)(cmd); } while (0)
 +#endif
 +#define ESD_CHECK
 +
