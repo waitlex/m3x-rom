@@ -11078,6 +11078,19 @@ index 933ff2a9..3fc82ff5 100644
 +# define PR_CAP_AMBIENT_CLEAR_ALL	4
 +
  #endif /* _LINUX_PRCTL_H */
+diff --git a/scripts/drvgen/drvgen.mk b/scripts/drvgen/drvgen.mk
+index 551d87c5..83cd745e 100644
+--- a/scripts/drvgen/drvgen.mk
++++ b/scripts/drvgen/drvgen.mk
+@@ -28,7 +28,7 @@ DRVGEN_TOOL := $(srctree)/tools/dct/DrvGen
+ 
+ .PHONY: drvgen
+ drvgen: $(DRVGEN_FILE_LIST)
+-$(DRVGEN_OUT)/cust.dtsi: $(DRVGEN_TOOL) $(DWS_FILE)
++$(DRVGEN_OUT)/cust.dtsi: $(DWS_FILE)
+ 	@mkdir -p $(dir $@)
+ 	$(DRVGEN_TOOL) $(DWS_FILE) $(dir $@) $(dir $@) cust_dtsi
+ 
 diff --git a/security/commoncap.c b/security/commoncap.c
 index af871332..740966ae 100644
 --- a/security/commoncap.c
