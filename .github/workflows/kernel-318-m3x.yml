@@ -1,0 +1,70 @@
+name: Build 3.18 kernel for Meizu M3X (Treble binder + ambient caps)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ kernel-318 ]
+
+jobs:
+  kernel:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    env:
+      LC_ALL: C
+    steps:
+      - name: Checkout patches
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          for p in build-essential bc bison flex libssl-dev libncurses-dev \
+                   python2 python3 rsync cpio zip unzip device-tree-compiler \
+                   libelf-dev libdw-dev; do
+            sudo apt-get install -y --no-install-recommends "$p" || echo "skip missing: $p"
+          done
+          command -v python2 || echo "WARN: python2 missing (ok if no py2 scripts run)"
+          df -h /
+
+      - name: Fetch MT6757 3.18 kernel source
+        run: |
+          git clone --depth 1 https://github.com/icprog/ALPS-MP-M1.MP3-V1.12_MZ6757_66_92_M_KERNEL.git kernel-src
+          cd kernel-src
+          git rev-parse HEAD > ../KERNEL_REV
+          git apply --stat ../kernel/patches/kernel-3.18-treble-ambient.patch | tail -15
+          git apply -p1 ../kernel/patches/kernel-3.18-treble-ambient.patch
+          echo APPLIED_OK
+          df -h /
+
+      - name: Fetch GCC 4.9 aarch64 toolchain
+        run: |
+          git clone --depth 1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9.git tc-aarch64
+          ls tc-aarch64/bin | head -20
+          ./tc-aarch64/bin/aarch64-linux-android-gcc --version | head -2
+
+      - name: Configure and build kernel
+        run: |
+          cd kernel-src
+          export PATH="$GITHUB_WORKSPACE/tc-aarch64/bin:$PATH"
+          export CROSS_COMPILE="$GITHUB_WORKSPACE/tc-aarch64/bin/aarch64-linux-android-"
+          export ARCH=arm64
+          make mz6757_66_92_m_defconfig 2>&1 | tee ../config.log
+          grep -E "ANDROID_BINDER|SELINUX" .config | head -20
+          set -o pipefail
+          make Image.gz-dtb -j"$(nproc)" 2>&1 | tee ../build.log | tail -80
+          ls -l arch/arm64/boot/Image.gz-dtb arch/arm64/boot/Image.gz arch/arm64/boot/Image 2>/dev/null || true
+
+      - name: Upload kernel artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-318-m3x
+          path: |
+            kernel-src/arch/arm64/boot/Image.gz-dtb
+            kernel-src/arch/arm64/boot/Image.gz
+            kernel-src/arch/arm64/boot/Image
+            kernel-src/arch/arm64/boot/dts/*.dtb
+            build.log
+            config.log
+            KERNEL_REV
+          if-no-files-found: warn
