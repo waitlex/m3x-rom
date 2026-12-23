@@ -11,7 +11,7 @@ index 81892337..f0861d28 100644
  CONFIG_MTK_LENS=y
  CONFIG_MTK_LENS_DUMMYLENS_SUPPORT=y
  CONFIG_MTK_LENS_AK7371AF_SUPPORT=y
-@@ -459,9 +459,11 @@ CONFIG_RTC_CLASS=y
+@@ -459,9 +459,10 @@ CONFIG_RTC_CLASS=y
  CONFIG_STAGING=y
  CONFIG_ANDROID=y
  CONFIG_ANDROID_BINDER_IPC=y
@@ -19,7 +19,6 @@ index 81892337..f0861d28 100644
  CONFIG_ASHMEM=y
  CONFIG_ANDROID_LOW_MEMORY_KILLER=y
  CONFIG_SYNC=y
-+CONFIG_SDCARD_FS=y
  CONFIG_SW_SYNC=y
  CONFIG_SW_SYNC_USER=y
  CONFIG_ION=y
@@ -11927,16 +11926,15 @@ index af871332..740966ae 100644
  	default:
  		/* No functionality available - continue with default */
  		return -ENOSYS;
---- a/fs/sdcardfs/derived_perm.c
-+++ b/fs/sdcardfs/derived_perm.c
-@@ -110,9 +110,9 @@
- }
+diff --git a/drivers/misc/mediatek/imgsensor/src/mt6757/kd_sensorlist.c b/drivers/misc/mediatek/imgsensor/src/mt6757/kd_sensorlist.c
+--- a/drivers/misc/mediatek/imgsensor/src/mt6757/kd_sensorlist.c
++++ b/drivers/misc/mediatek/imgsensor/src/mt6757/kd_sensorlist.c
+@@ -3757,7 +3757,7 @@
+     PK_DBG("[CAMERA SENSOR] KDIMGSENSORIOC_X_GETRESOLUTION2\n");
  
- void get_derive_permissions_recursive(struct dentry *parent) {
- 	struct dentry *dentry;
--	list_for_each_entry(dentry, &parent->d_subdirs, d_u.d_child) {
-+	list_for_each_entry(dentry, &parent->d_subdirs, d_child) {
- 		if (dentry && dentry->d_inode) {
- 			mutex_lock(&dentry->d_inode->i_mutex);
- 			get_derived_permission(parent, dentry);
- 			fix_derived_permission(dentry->d_inode);
+     data32 = compat_ptr(arg);
+-    data = compat_alloc_user_space(sizeof(data));
++    data = compat_alloc_user_space(sizeof(*data));
+     if (data == NULL)
+         return -EFAULT;
+     PK_DBG("[CAMERA SENSOR] compat_get_acdk_sensor_resolution_info_struct\n");
