@@ -14842,3 +14842,57 @@ index c26d994..cdbf5ae 100644
  #if defined(IMX362_MIPI_RAW)
      {IMX362_SENSOR_ID, SENSOR_DRVNAME_IMX362_MIPI_RAW, IMX362_MIPI_RAW_SensorInit},
  #endif
+
+diff --git a/drivers/misc/mediatek/imgsensor/src/mt6757/camera_hw/kd_camera_hw.h b/drivers/misc/mediatek/imgsensor/src/mt6757/camera_hw/kd_camera_hw.h
+--- a/drivers/misc/mediatek/imgsensor/src/mt6757/camera_hw/kd_camera_hw.h
++++ b/drivers/misc/mediatek/imgsensor/src/mt6757/camera_hw/kd_camera_hw.h
+@@ -95,7 +95,7 @@
+ } PowerSequence;
+ 
+ typedef struct {
+-	PowerSequence PowerSeq[16];
++	PowerSequence PowerSeq[20];
+ } PowerUp;
+ 
+ typedef struct {
+diff --git a/drivers/misc/mediatek/imgsensor/src/mt6757/camera_hw/kd_camera_hw.c b/drivers/misc/mediatek/imgsensor/src/mt6757/camera_hw/kd_camera_hw.c
+--- a/drivers/misc/mediatek/imgsensor/src/mt6757/camera_hw/kd_camera_hw.c
++++ b/drivers/misc/mediatek/imgsensor/src/mt6757/camera_hw/kd_camera_hw.c
+@@ -202,6 +202,19 @@
+ 	   {RST, Vol_High, 0}
+ 	   },
+ 	  },
++	  {SENSOR_DRVNAME_IMX386_MIPI_RAW,
++	  {
++	   {SensorMCLK, Vol_High, 0},
++	   {PDN, Vol_Low, 0},
++	   {RST, Vol_Low, 0},
++	   {DOVDD, Vol_1800, 0},
++	   {AVDD, Vol_2800, 0},
++	   {DVDD, Vol_1200, 0},
++	   {AFVDD, Vol_2800, 0},
++	   {PDN, Vol_High, 0},
++	   {RST, Vol_High, 2}
++	   },
++	  },
+ 	   {SENSOR_DRVNAME_OV8858_MIPI_RAW,
+ 		{
+ 		 {SensorMCLK, Vol_High, 0},
+@@ -1040,7 +1053,7 @@
+ 			}
+ 		}
+ 
+-		for (pwListIdx = 0; pwListIdx < 16; pwListIdx++) {
++		for (pwListIdx = 0; pwListIdx < 20; pwListIdx++) {
+ 			if (currSensorName && (PowerOnList.PowerSeq[pwListIdx].SensorName != NULL)
+ 			    && (0 == strcmp(PowerOnList.PowerSeq[pwListIdx].SensorName,currSensorName))) {
+ 				//PK_INFO("sensorIdx:%d\n", SensorIdx);
+@@ -1273,7 +1286,7 @@
+ 			}
+ 		}
+ 
+-		for (pwListIdx = 0; pwListIdx < 16; pwListIdx++) {
++		for (pwListIdx = 0; pwListIdx < 20; pwListIdx++) {
+ 			if (currSensorName && (PowerOnList.PowerSeq[pwListIdx].SensorName != NULL)
+ 			    && (0 ==
+ 				strcmp(PowerOnList.PowerSeq[pwListIdx].SensorName,
