@@ -15205,12 +15205,11 @@ diff --git a/drivers/input/touchscreen/mediatek/tpd_setting.c b/drivers/input/to
 --- a/drivers/input/touchscreen/mediatek/tpd_setting.c
 +++ b/drivers/input/touchscreen/mediatek/tpd_setting.c
 @@ -10,7 +10,7 @@
- int tpd_calmat[8] = { 0 };
- int tpd_def_calmat[8] = { 0 };
- 
  int tpd_calmat_size = 8;
  int tpd_def_calmat_size = 8;
  module_param_array(tpd_calmat, int, &tpd_calmat_size, 0664);
 -module_param_array(tpd_def_calmat, int, &tpd_def_calmat_size, 0444);
 +module_param_array(tpd_def_calmat, int, &tpd_def_calmat_size, 0664);
- 
+ /* #endif */
+ /* #ifdef TPD_TYPE_CAPACITIVE */
+ int tpd_type_cap = 0;
