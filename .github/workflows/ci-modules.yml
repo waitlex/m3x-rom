@@ -1,0 +1,106 @@
+name: Build selected A10 modules (bring-up helpers)
+
+on:
+  workflow_dispatch:
+    inputs:
+      modules:
+        description: 'space separated soong/make module names to build'
+        default: 'libwifi-service'
+
+permissions:
+  contents: write
+
+jobs:
+  modules:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    env:
+      LC_ALL: C
+      USE_CCACHE: "0"
+      ALLOW_MISSING_DEPENDENCIES: "true"
+    steps:
+      - name: Checkout device/vendor trees
+        uses: actions/checkout@v4
+
+      - name: Maximize build space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost \
+            /usr/share/swift /usr/lib/jvm /opt/microsoft /usr/share/miniconda /usr/local/graalvm \
+            /usr/local/.ghcup /usr/local/share/chromium /opt/google/chrome /var/lib/docker \
+            /var/lib/containerd /opt/hostedtoolcache/CodeQL /usr/share/az_* \
+            /usr/local/share/powershell /usr/local/aws-sam-cli /opt/pipx /usr/lib/mono \
+            /usr/share/mono /usr/share/doc /usr/share/man /usr/local/lib/node_modules
+          sudo apt-get clean
+          sudo rm -rf /var/lib/apt/lists/*
+          df -h /
+
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          core="bc bison build-essential curl file flex g++-multilib gcc-multilib git git-lfs gnupg gperf \
+                lib32z1-dev libelf-dev liblz4-tool libncurses5 libncurses5-dev libssl-dev libxml2 \
+                lzop pngcrush python3 rsync schedtool unzip wget xsltproc zip zlib1g-dev"
+          sudo apt-get install -y --no-install-recommends $core || {
+            for p in $core; do sudo apt-get install -y --no-install-recommends "$p" || true; done; }
+          for p in lib32ncurses5-dev lib32readline-dev libtinfo5 python2 python2.7; do
+            sudo apt-get install -y --no-install-recommends "$p" >/dev/null 2>&1 || true; done
+          mkdir -p "$HOME/bin"
+          curl -fsSL --retry 3 https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
+          chmod a+x "$HOME/bin/repo"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: repo init and sync (LineageOS 17.1, shallow)
+        run: |
+          mkdir -p "$HOME/android/lineage-17.1"
+          cd "$HOME/android/lineage-17.1"
+          repo init -u https://github.com/LineageOS/android.git -b lineage-17.1 --depth=1
+          mkdir -p .repo/local_manifests
+          cp "$GITHUB_WORKSPACE/local_manifests/m3x.xml" .repo/local_manifests/m3x.xml
+          repo sync -c -j4 --force-sync --no-clone-bundle --no-tags
+          cd external/chromium-webview/prebuilt/arm64 && git lfs install --local && git lfs pull || true
+          cd "$HOME/android/lineage-17.1"
+          rm -rf .repo
+          find . -maxdepth 6 -name .git -type l -delete
+          df -h /
+
+      - name: Overlay device and vendor trees
+        run: |
+          cd "$HOME/android/lineage-17.1"
+          mkdir -p device/mediatek device/meizu vendor/meizu
+          cp -R "$GITHUB_WORKSPACE/device/mediatek/mt6757-common" device/mediatek/
+          cp -R "$GITHUB_WORKSPACE/device/meizu/m3x" device/meizu/
+          cp -R "$GITHUB_WORKSPACE/vendor/meizu/m3x" vendor/meizu/
+
+      - name: Build modules
+        run: |
+          cd "$HOME/android/lineage-17.1"
+          set +u
+          source build/envsetup.sh
+          lunch lineage_m3x-userdebug
+          mkdir -p "$RUNNER_TEMP/out"
+          for m in ${{ inputs.modules }}; do
+            echo "=== building $m ==="
+            m -j"$(nproc)" "$m" 2>&1 | tail -30
+          done
+          SYS="out/target/product/m3x/system"
+          for d in lib lib64 bin etc framework; do
+            [ -d "$SYS/$d" ] || continue
+            for m in ${{ inputs.modules }}; do
+              find "$SYS/$d" -maxdepth 2 -name "$m*" -type f 2>/dev/null | while read f; do
+                rel=${f#$SYS/}; mkdir -p "$RUNNER_TEMP/out/$(dirname $rel)"; cp -v "$f" "$RUNNER_TEMP/out/$rel"; done
+            done
+          done
+          find "$RUNNER_TEMP/out" -type f | head -50
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/m3x-modules.tar.gz" out
+          ls -la "$RUNNER_TEMP/m3x-modules.tar.gz"
+
+      - name: Publish modules to a release (public download)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          TAG="mods-${{ github.run_number }}"
+          API="https://api.github.com/repos/${GITHUB_REPOSITORY}"
+          REL=$(curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$API/releases" -d "{\"tag_name\":\"$TAG\",\"name\":\"Modules ${{ inputs.modules }}\",\"body\":\"modules ${{ inputs.modules }} from ${{ github.sha }}\"}")
+          ID=$(echo "$REL" | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
+          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/gzip" --data-binary @"$RUNNER_TEMP/m3x-modules.tar.gz" "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/$ID/assets?name=m3x-modules.tar.gz" | head -c 300
