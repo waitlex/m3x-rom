@@ -15071,3 +15071,15 @@ diff --git a/arch/arm64/configs/mz6757_66_92_m_defconfig b/arch/arm64/configs/mz
  	msleep(20);
  
  #ifdef CONFIG_MTK_SENSOR_HUB_SUPPORT
+diff --git a/drivers/input/touchscreen/mediatek/ft5x0x/include/tpd_ft5x0x_common.h b/drivers/input/touchscreen/mediatek/ft5x0x/include/tpd_ft5x0x_common.h
+--- a/drivers/input/touchscreen/mediatek/ft5x0x/include/tpd_ft5x0x_common.h
++++ b/drivers/input/touchscreen/mediatek/ft5x0x/include/tpd_ft5x0x_common.h
+@@ -129,7 +129,7 @@
+ 
+ 
+ extern struct tpd_device *tpd;
+-extern unsigned int tpd_rst_gpio_number;
++extern int tpd_rst_gpio_number;
+ extern void tpd_button(unsigned int x, unsigned int y, unsigned int down);
+ #ifdef CONFIG_CUST_FTS_APK_DEBUG
+ extern int ft_rw_iic_drv_init(struct i2c_client *client);
