@@ -82,12 +82,19 @@ jobs:
             echo "=== building $m ==="
             m -j"$(nproc)" "$m" 2>&1 | tail -30
           done
-          SYS="out/target/product/m3x/system"
-          for d in lib lib64 bin etc framework; do
-            [ -d "$SYS/$d" ] || continue
-            for m in ${{ inputs.modules }}; do
-              find "$SYS/$d" -maxdepth 2 -name "$m*" -type f 2>/dev/null | while read f; do
-                rel=${f#$SYS/}; mkdir -p "$RUNNER_TEMP/out/$(dirname $rel)"; cp -v "$f" "$RUNNER_TEMP/out/$rel"; done
+          # NOTE: PRODUCT_COPY_FILES from the device tree can overwrite the
+          # installed module in system/. The unstripped module output is kept
+          # in symbols/system/, so prefer that copy for bring-up inspection.
+          for base in "out/target/product/m3x/symbols/system" "out/target/product/m3x/system"; do
+            [ -d "$base" ] || continue
+            for d in lib lib64 bin etc framework; do
+              [ -d "$base/$d" ] || continue
+              for m in ${{ inputs.modules }}; do
+                find "$base/$d" -maxdepth 2 -name "$m*" -type f 2>/dev/null | while read f; do
+                  rel=${f#$base/}; mkdir -p "$RUNNER_TEMP/out/$( [ "${base##*/}" = system ] && [ "${base%/*}" != "out/target/product/m3x" ] && echo symbols/ )$(dirname $rel)"
+                  cp -v "$f" "$RUNNER_TEMP/out/$( [ "${base%/*}" != "out/target/product/m3x" ] && echo symbols/ )$rel"
+                done
+              done
             done
           done
           find "$RUNNER_TEMP/out" -type f | head -50
