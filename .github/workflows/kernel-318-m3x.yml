@@ -30,7 +30,12 @@ jobs:
 
       - name: Fetch MT6757 3.18 kernel source
         run: |
-          git clone --depth 1 https://github.com/icprog/ALPS-MP-M1.MP3-V1.12_MZ6757_66_92_M_KERNEL.git kernel-src
+          for t in 1 2 3 4 5; do
+            git -c http.version=HTTP/1.1 clone --depth 1 https://github.com/icprog/ALPS-MP-M1.MP3-V1.12_MZ6757_66_92_M_KERNEL.git kernel-src && break
+            rm -rf kernel-src
+            sleep 5
+          done
+          [ -d kernel-src ] || { echo KERNEL_CLONE_FAILED; exit 1; }
           cd kernel-src
           git rev-parse HEAD > ../KERNEL_REV
           git apply --stat ../kernel/patches/kernel-3.18-treble-ambient.patch | tail -15
@@ -40,7 +45,12 @@ jobs:
 
       - name: Fetch GCC 4.9 aarch64 toolchain
         run: |
-          git clone --depth 1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9.git tc-aarch64
+          for t in 1 2 3 4 5; do
+            git -c http.version=HTTP/1.1 clone --depth 1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9.git tc-aarch64 && break
+            rm -rf tc-aarch64
+            sleep 5
+          done
+          [ -d tc-aarch64 ] || { echo TOOLCHAIN_CLONE_FAILED; exit 1; }
           ls tc-aarch64/bin | head -20
           ./tc-aarch64/bin/aarch64-linux-android-gcc --version | head -2
 
