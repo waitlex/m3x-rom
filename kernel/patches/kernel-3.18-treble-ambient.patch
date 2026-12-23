@@ -15083,3 +15083,109 @@ diff --git a/drivers/input/touchscreen/mediatek/ft5x0x/include/tpd_ft5x0x_common
  extern void tpd_button(unsigned int x, unsigned int y, unsigned int down);
  #ifdef CONFIG_CUST_FTS_APK_DEBUG
  extern int ft_rw_iic_drv_init(struct i2c_client *client);
+--- a/drivers/input/touchscreen/mediatek/ft5x0x/ft5x0x_driver.c
++++ b/drivers/input/touchscreen/mediatek/ft5x0x/ft5x0x_driver.c
+@@ -632,9 +632,9 @@
+ 		msleep(50);
+ 	} else {
+ 		TPD_DMESG("FT5x0x: using pinctrl touch GPIO states\n");
+-		tpd_gpio_output(1, 0);
++		tpd_gpio_output(0, 0);
+ 		msleep(20);
+-		tpd_gpio_output(1, 1);
++		tpd_gpio_output(0, 1);
+ 		msleep(50);
+ 	}
+ 
+@@ -699,9 +699,9 @@
+ 		msleep(20);/* liuhuan */
+ 		gpio_direction_output(tpd_rst_gpio_number, 1);
+ 	} else {
+-		tpd_gpio_output(1, 0);
++		tpd_gpio_output(0, 0);
+ 		msleep(20);
+-		tpd_gpio_output(1, 1);
++		tpd_gpio_output(0, 1);
+ 	}
+ 	/* msleep(50);//liuhuan */
+ #endif
+@@ -866,9 +866,9 @@
+ 		msleep(20);
+ 		gpio_direction_output(tpd_rst_gpio_number, 1);
+ 	} else {
+-		tpd_gpio_output(1, 0);
++		tpd_gpio_output(0, 0);
+ 		msleep(20);
+-		tpd_gpio_output(1, 1);
++		tpd_gpio_output(0, 1);
+ 	}
+ 	msleep(20);
+ 
+--- a/drivers/i2c/busses/i2c-mtk.c
++++ b/drivers/i2c/busses/i2c-mtk.c
+@@ -431,16 +431,16 @@
+ {
+ 	/* I2CFUC(); */
+ 	/* int val=0; */
+-	pr_err("i2c_dump_info ++++++++++++++++++++++++++++++++++++++++++\n");
+-	pr_err("I2C structure:\n"
++	pr_debug("i2c_dump_info ++++++++++++++++++++++++++++++++++++++++++\n");
++	pr_debug("I2C structure:\n"
+ 	       I2CTAG "Clk=%d,Id=%d,Op=%x,Irq_stat=%x,Total_len=%x\n"
+ 	       I2CTAG "Trans_len=%x,Trans_num=%x,Trans_auxlen=%x,speed=%d\n"
+ 	       I2CTAG "Trans_stop=%u\n",
+ 	       15600, i2c->id, i2c->op, i2c->irq_stat, i2c->total_len,
+ 			i2c->msg_len, 1, i2c->msg_aux_len, i2c->speed_hz, i2c->trans_stop);
+ 
+-	pr_err("base address 0x%p\n", i2c->base);
+-	pr_err("I2C register:\n"
++	pr_debug("base address 0x%p\n", i2c->base);
++	pr_debug("I2C register:\n"
+ 	       I2CTAG "SLAVE_ADDR=%x,INTR_MASK=%x,INTR_STAT=%x,CONTROL=%x,TRANSFER_LEN=%x\n"
+ 	       I2CTAG "TRANSAC_LEN=%x,DELAY_LEN=%x,TIMING=%x,START=%x,FIFO_STAT=%x\n"
+ 	       I2CTAG "IO_CONFIG=%x,HS=%x,DCM_EN=%x,DEBUGSTAT=%x,EXT_CONF=%x,TRANSFER_LEN_AUX=%x\n",
+@@ -460,7 +460,7 @@
+ 	       (i2c_readw(i2c, OFFSET_DEBUGSTAT)),
+ 	       (i2c_readw(i2c, OFFSET_EXT_CONF)), (i2c_readw(i2c, OFFSET_TRANSFER_LEN_AUX)));
+ 
+-	pr_err("before enable DMA register(0x%ld):\n"
++	pr_debug("before enable DMA register(0x%ld):\n"
+ 	       I2CTAG "INT_FLAG=%x,INT_EN=%x,EN=%x,RST=%x,\n"
+ 	       I2CTAG "STOP=%x,FLUSH=%x,CON=%x,TX_MEM_ADDR=%x, RX_MEM_ADDR=%x\n"
+ 	       I2CTAG "TX_LEN=%x,RX_LEN=%x,INT_BUF_SIZE=%x,DEBUG_STATUS=%x\n"
+@@ -480,7 +480,7 @@
+ 	       g_dma_regs[i2c->id].int_buf_size, g_dma_regs[i2c->id].debug_sta,
+ 	       g_dma_regs[i2c->id].tx_mem_addr2,
+ 	       g_dma_regs[i2c->id].tx_mem_addr2);
+-	pr_err("DMA register(0x%p):\n"
++	pr_debug("DMA register(0x%p):\n"
+ 	       I2CTAG "INT_FLAG=%x,INT_EN=%x,EN=%x,RST=%x,\n"
+ 	       I2CTAG "STOP=%x,FLUSH=%x,CON=%x,TX_MEM_ADDR=%x, RX_MEM_ADDR=%x\n"
+ 	       I2CTAG "TX_LEN=%x,RX_LEN=%x,INT_BUF_SIZE=%x,DEBUG_STATUS=%x\n"
+@@ -501,7 +501,7 @@
+ 	       (i2c_readl_dma(i2c, OFFSET_DEBUG_STA)),
+ 	       (i2c_readl_dma(i2c, OFFSET_TX_MEM_ADDR2)),
+ 	       (i2c_readl_dma(i2c, OFFSET_RX_MEM_ADDR2)));
+-	pr_err("i2c_dump_info ------------------------------------------\n");
++	pr_debug("i2c_dump_info ------------------------------------------\n");
+ 
+ 
+ }
+@@ -682,7 +682,7 @@
+ 		return -ETIMEDOUT;
+ 	}
+ 	if (i2c->irq_stat & (I2C_HS_NACKERR | I2C_ACKERR)) {
+-		dev_err(i2c->dev, "addr: %x, transfer ACK error\n", i2c->addr);
++		dev_dbg_ratelimited(i2c->dev, "addr: %x, transfer ACK error\n", i2c->addr);
+ 		if (i2c->ext_data.isEnable ==  false || i2c->ext_data.isFilterMsg == false)
+ 			i2c_dump_info(i2c);
+ 		mt_i2c_init_hw(i2c);
+@@ -1067,7 +1067,7 @@
+ 		wake_up(&i2c->wait);
+ 	else {	/* dump regs info for hw trig i2c if ACK err */
+ 		if (i2c->irq_stat & (I2C_HS_NACKERR | I2C_ACKERR)) {
+-			dev_err(i2c->dev, "addr: %x, transfer ACK error\n", i2c->addr);
++			dev_dbg_ratelimited(i2c->dev, "addr: %x, transfer ACK error\n", i2c->addr);
+ 			i2c_dump_info(i2c);
+ 			mt_i2c_init_hw(i2c);
+ 		}
