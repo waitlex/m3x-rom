@@ -15192,7 +15192,7 @@ diff --git a/drivers/input/touchscreen/mediatek/ft5x0x/include/tpd_ft5x0x_common
 diff --git a/drivers/input/touchscreen/mediatek/ft5x0x/include/tpd_ft5x0x_common.h b/drivers/input/touchscreen/mediatek/ft5x0x/include/tpd_ft5x0x_common.h
 --- a/drivers/input/touchscreen/mediatek/ft5x0x/include/tpd_ft5x0x_common.h
 +++ b/drivers/input/touchscreen/mediatek/ft5x0x/include/tpd_ft5x0x_common.h
-@@ -38,8 +38,8 @@
+@@ -38,6 +38,6 @@
  #define CONFIG_TPD_HAVE_CALIBRATION
  /* #define TPD_CALIBRATION_MATRIX	{962, 0, 0, 0, 1600, 0, 0, 0}; */
  
