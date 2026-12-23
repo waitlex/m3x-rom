@@ -5,6 +5,9 @@ on:
   push:
     branches: [ main ]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     # Public repos get 4 vCPU / 16 GB RAM runners, private repos 2 vCPU / 7 GB.
@@ -195,3 +198,36 @@ jobs:
             /home/runner/android/lineage-17.1/out/target/product/m3x/recovery.img
             /home/runner/android/lineage-17.1/out/target/product/m3x/system.img
           if-no-files-found: warn
+
+      - name: Collect rebuilt system libs (bring-up)
+        run: |
+          set -e
+          SYS="$HOME/android/lineage-17.1/out/target/product/m3x/system"
+          mkdir -p "$RUNNER_TEMP/libs/lib" "$RUNNER_TEMP/libs/lib64"
+          for d in lib lib64; do
+            for n in libaudiopolicyservice.so libaudiopolicymanager.so \
+                     libaudiopolicymanagerdefault.so libaudiopolicyenginedefault.so \
+                     libaudiopolicy.so libstagefright_omx.so libaudioflinger.so; do
+              if [ -f "$SYS/$d/$n" ]; then cp -v "$SYS/$d/$n" "$RUNNER_TEMP/libs/$d/"; fi
+            done
+          done
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/m3x-rebuilt-libs.tar.gz" libs
+          ls -la "$RUNNER_TEMP/m3x-rebuilt-libs.tar.gz"
+
+      - name: Publish rebuilt libs to a release (public download)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          TAG="ci-${{ github.run_number }}"
+          API="https://api.github.com/repos/${GITHUB_REPOSITORY}"
+          REL=$(curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" "$API/releases" \
+            -d "{\"tag_name\":\"$TAG\",\"name\":\"CI build ${{ github.run_number }}\",\"body\":\"Automated build for ${{ github.sha }}\"}")
+          echo "$REL" | head -c 400
+          ID=$(echo "$REL" | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
+          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Content-Type: application/gzip" \
+            --data-binary @"$RUNNER_TEMP/m3x-rebuilt-libs.tar.gz" \
+            "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/$ID/assets?name=m3x-rebuilt-libs.tar.gz" | head -c 400
+          echo

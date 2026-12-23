@@ -259,13 +259,8 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/lib/libaudiocustparam.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libaudiocustparam.so \
     vendor/meizu/m3x/proprietary/lib/libaudiodcrflt.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libaudiodcrflt.so \
     vendor/meizu/m3x/proprietary/lib/libaudioeffect_jni.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libaudioeffect_jni.so \
-    vendor/meizu/m3x/proprietary/lib/libaudioflinger.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libaudioflinger.so \
     vendor/meizu/m3x/proprietary/lib/libaudioinfo_jni.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libaudioinfo_jni.so \
     vendor/meizu/m3x/proprietary/lib/libaudiomtkdcremoval.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libaudiomtkdcremoval.so \
-    vendor/meizu/m3x/proprietary/lib/libaudiopolicyenginedefault.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libaudiopolicyenginedefault.so \
-    vendor/meizu/m3x/proprietary/lib/libaudiopolicymanager.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libaudiopolicymanager.so \
-    vendor/meizu/m3x/proprietary/lib/libaudiopolicymanagerdefault.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libaudiopolicymanagerdefault.so \
-    vendor/meizu/m3x/proprietary/lib/libaudiopolicyservice.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libaudiopolicyservice.so \
     vendor/meizu/m3x/proprietary/lib/libaudioresampler.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libaudioresampler.so \
     vendor/meizu/m3x/proprietary/lib/libaudiosetting.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libaudiosetting.so \
     vendor/meizu/m3x/proprietary/lib/libaudiospdif.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libaudiospdif.so \
@@ -412,7 +407,6 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/lib/librpc.so:$(TARGET_COPY_OUT_SYSTEM)/lib/librpc.so \
     vendor/meizu/m3x/proprietary/lib/libshowlogo.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libshowlogo.so \
     vendor/meizu/m3x/proprietary/lib/libspeech_enh_lib.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libspeech_enh_lib.so \
-    vendor/meizu/m3x/proprietary/lib/libstagefright_omx.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libstagefright_omx.so \
     vendor/meizu/m3x/proprietary/lib/libstagefright_soft_ffmpegadec.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libstagefright_soft_ffmpegadec.so \
     vendor/meizu/m3x/proprietary/lib/libstagefright_soft_ffmpegvdec.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libstagefright_soft_ffmpegvdec.so \
     vendor/meizu/m3x/proprietary/lib/libstagefrighthw.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libstagefrighthw.so \
@@ -493,10 +487,6 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/lib64/libaudiodcrflt.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libaudiodcrflt.so \
     vendor/meizu/m3x/proprietary/lib64/libaudioeffect_jni.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libaudioeffect_jni.so \
     vendor/meizu/m3x/proprietary/lib64/libaudioinfo_jni.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libaudioinfo_jni.so \
-    vendor/meizu/m3x/proprietary/lib64/libaudiopolicyenginedefault.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libaudiopolicyenginedefault.so \
-    vendor/meizu/m3x/proprietary/lib64/libaudiopolicymanager.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libaudiopolicymanager.so \
-    vendor/meizu/m3x/proprietary/lib64/libaudiopolicymanagerdefault.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libaudiopolicymanagerdefault.so \
-    vendor/meizu/m3x/proprietary/lib64/libaudiopolicyservice.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libaudiopolicyservice.so \
     vendor/meizu/m3x/proprietary/lib64/libaudiosetting.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libaudiosetting.so \
     vendor/meizu/m3x/proprietary/lib64/libaudioutils.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libaudioutils.so \
     vendor/meizu/m3x/proprietary/lib64/libbessound_hd_mtk.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libbessound_hd_mtk.so \
@@ -624,7 +614,6 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/lib64/librilmtk.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/librilmtk.so \
     vendor/meizu/m3x/proprietary/lib64/librilmtkmd2.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/librilmtkmd2.so \
     vendor/meizu/m3x/proprietary/lib64/libspeech_enh_lib.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libspeech_enh_lib.so \
-    vendor/meizu/m3x/proprietary/lib64/libstagefright_omx.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libstagefright_omx.so \
     vendor/meizu/m3x/proprietary/lib64/libstagefright_soft_ffmpegadec.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libstagefright_soft_ffmpegadec.so \
     vendor/meizu/m3x/proprietary/lib64/libstagefright_soft_ffmpegvdec.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libstagefright_soft_ffmpegvdec.so \
     vendor/meizu/m3x/proprietary/lib64/libstagefrighthw.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libstagefrighthw.so \
