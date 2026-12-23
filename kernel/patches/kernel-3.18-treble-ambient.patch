@@ -15189,3 +15189,26 @@ diff --git a/drivers/input/touchscreen/mediatek/ft5x0x/include/tpd_ft5x0x_common
  			i2c_dump_info(i2c);
  			mt_i2c_init_hw(i2c);
  		}
+diff --git a/drivers/input/touchscreen/mediatek/ft5x0x/include/tpd_ft5x0x_common.h b/drivers/input/touchscreen/mediatek/ft5x0x/include/tpd_ft5x0x_common.h
+--- a/drivers/input/touchscreen/mediatek/ft5x0x/include/tpd_ft5x0x_common.h
++++ b/drivers/input/touchscreen/mediatek/ft5x0x/include/tpd_ft5x0x_common.h
+@@ -38,8 +38,8 @@
+ #define CONFIG_TPD_HAVE_CALIBRATION
+ /* #define TPD_CALIBRATION_MATRIX	{962, 0, 0, 0, 1600, 0, 0, 0}; */
+ 
+-#define TPD_CALIBRATION_MATRIX_ROTATION_NORMAL  {-4096, 0, 800*4096, 0, -4096, 1280*4096, 0, 0}
+-#define TPD_CALIBRATION_MATRIX_ROTATION_FACTORY {-4096, 0, 800*4096, 0, -4096, 1280*4096, 0, 0}
++#define TPD_CALIBRATION_MATRIX_ROTATION_NORMAL  {-4096, 0, 1080*4096, 0, -4096, 1920*4096, 0, 0}
++#define TPD_CALIBRATION_MATRIX_ROTATION_FACTORY {-4096, 0, 1080*4096, 0, -4096, 1920*4096, 0, 0}
+ /* #define TPD_CALIBRATION_MATRIX_ROTATION_NORMAL  {-5328, 0, 800*4096, 0, 4096, 0, 0, 0}; */
+diff --git a/drivers/input/touchscreen/mediatek/tpd_setting.c b/drivers/input/touchscreen/mediatek/tpd_setting.c
+--- a/drivers/input/touchscreen/mediatek/tpd_setting.c
++++ b/drivers/input/touchscreen/mediatek/tpd_setting.c
+@@ -10,7 +10,7 @@ int tpd_calmat[8] = { 0 };
+ int tpd_calmat_size = 8;
+ int tpd_def_calmat_size = 8;
+ module_param_array(tpd_calmat, int, &tpd_calmat_size, 0664);
+-module_param_array(tpd_def_calmat, int, &tpd_def_calmat_size, 0444);
++module_param_array(tpd_def_calmat, int, &tpd_def_calmat_size, 0664);
+ 
+ 
