@@ -11927,3 +11927,16 @@ index af871332..740966ae 100644
  	default:
  		/* No functionality available - continue with default */
  		return -ENOSYS;
+--- a/fs/sdcardfs/derived_perm.c
++++ b/fs/sdcardfs/derived_perm.c
+@@ -110,9 +110,9 @@
+ }
+ 
+ void get_derive_permissions_recursive(struct dentry *parent) {
+ 	struct dentry *dentry;
+-	list_for_each_entry(dentry, &parent->d_subdirs, d_u.d_child) {
++	list_for_each_entry(dentry, &parent->d_subdirs, d_child) {
+ 		if (dentry && dentry->d_inode) {
+ 			mutex_lock(&dentry->d_inode->i_mutex);
+ 			get_derived_permission(parent, dentry);
+ 			fix_derived_permission(dentry->d_inode);
