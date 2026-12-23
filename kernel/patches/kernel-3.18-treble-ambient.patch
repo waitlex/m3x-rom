@@ -418,7 +418,7 @@ index 00000000..dcd60003
 +	params->dsi.PLL_CLOCK = 430;
 +#endif
 +#ifdef ESD_CHECK
-+	params->dsi.esd_check_enable = 1;
++	params->dsi.esd_check_enable = 0; /* M3X Sharp panel: 0x53 readback != 0x2c caused ESD recovery flicker */
 +	params->dsi.customization_esd_check_enable      = 0;
 +	params->dsi.lcm_esd_check_table[0].cmd          = 0x53;/*0x0A; */
 +	params->dsi.lcm_esd_check_table[0].count        = 1;
