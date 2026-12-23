@@ -14896,3 +14896,178 @@ diff --git a/drivers/misc/mediatek/imgsensor/src/mt6757/camera_hw/kd_camera_hw.c
  			if (currSensorName && (PowerOnList.PowerSeq[pwListIdx].SensorName != NULL)
  			    && (0 ==
  				strcmp(PowerOnList.PowerSeq[pwListIdx].SensorName,
+diff --git a/arch/arm64/configs/mz6757_66_92_m_defconfig b/arch/arm64/configs/mz6757_66_92_m_defconfig
+--- a/arch/arm64/configs/mz6757_66_92_m_defconfig
++++ b/arch/arm64/configs/mz6757_66_92_m_defconfig
+@@ -333,7 +333,8 @@
+ # CONFIG_INPUT_MOUSE is not set
+ CONFIG_INPUT_TOUCHSCREEN=y
+ CONFIG_TOUCHSCREEN_MTK=y
+-CONFIG_TOUCHSCREEN_MTK_GT1151=y
++CONFIG_TOUCHSCREEN_MTK_FT5X0X=y
++CONFIG_LOG_BUF_SHIFT=20
+ CONFIG_GT1151_FIRMWARE="firmware2"
+ CONFIG_GT1151_CONFIG="config8"
+ CONFIG_GTP_DRIVER_SEND_CFG=y
+--- a/drivers/input/touchscreen/mediatek/ft5x0x/ft5x0x_driver.c
++++ b/drivers/input/touchscreen/mediatek/ft5x0x/ft5x0x_driver.c
+@@ -117,8 +117,8 @@
+ /*static int point_num = 0;
+ static int p_point_num = 0;*/
+ 
+-unsigned int tpd_rst_gpio_number = 0;
+-unsigned int tpd_int_gpio_number = 0;
++int tpd_rst_gpio_number = -1;
++int tpd_int_gpio_number = -1;
+ unsigned int touch_irq = 0;
+ #define TPD_OK 0
+ 
+@@ -588,7 +588,7 @@
+ 	struct device_node *node = NULL;
+ 	int ret = 0;
+ 
+-	node = of_find_compatible_node(NULL, NULL, "mediatek,cap_touch");
++	node = of_find_compatible_node(NULL, NULL, "mediatek,mt6757-touch");
+ 	if (node) {
+ 		/*touch_irq = gpio_to_irq(tpd_int_gpio_number);*/
+ 		touch_irq = irq_of_parse_and_map(node, 0);
+@@ -611,24 +611,32 @@
+ 	i2c_client = client;
+ 
+ 	of_get_ft5x0x_platform_data(&client->dev);
+-	/* configure the gpio pins */
+-	retval = gpio_request_one(tpd_rst_gpio_number, GPIOF_OUT_INIT_LOW,
+-				 "touchp_reset");
+-	if (retval < 0) {
+-		TPD_DMESG("Unable to request gpio reset_pin\n");
+-		return -1;
+-	}
+-	retval = gpio_request_one(tpd_int_gpio_number, GPIOF_IN,
+-				 "tpd_int");
+-	if (retval < 0) {
+-		TPD_DMESG("Unable to request gpio int_pin\n");
+-		gpio_free(tpd_rst_gpio_number);
+-		return -1;
+-	}
+-	gpio_direction_output(tpd_rst_gpio_number, 0);
+-	msleep(20);
+-	gpio_direction_output(tpd_rst_gpio_number, 1);
+-	msleep(50);
++	/* configure the gpio pins: DTS may provide pinctrl states instead of gpio props */
++	if (tpd_rst_gpio_number >= 0 && tpd_int_gpio_number >= 0) {
++		retval = gpio_request_one(tpd_rst_gpio_number, GPIOF_OUT_INIT_LOW,
++					 "touchp_reset");
++		if (retval < 0) {
++			TPD_DMESG("Unable to request gpio reset_pin\n");
++			return -1;
++		}
++		retval = gpio_request_one(tpd_int_gpio_number, GPIOF_IN,
++					 "tpd_int");
++		if (retval < 0) {
++			TPD_DMESG("Unable to request gpio int_pin\n");
++			gpio_free(tpd_rst_gpio_number);
++			return -1;
++		}
++		gpio_direction_output(tpd_rst_gpio_number, 0);
++		msleep(20);
++		gpio_direction_output(tpd_rst_gpio_number, 1);
++		msleep(50);
++	} else {
++		TPD_DMESG("FT5x0x: using pinctrl touch GPIO states\n");
++		tpd_gpio_output(1, 0);
++		msleep(20);
++		tpd_gpio_output(1, 1);
++		msleep(50);
++	}
+ 
+ 	TPD_DMESG("mtk_tpd: tpd_probe ft5x0x\n");
+ 
+@@ -639,7 +647,10 @@
+ 
+ 	/* set INT mode */
+ 
+-	gpio_direction_input(tpd_int_gpio_number);
++	if (tpd_int_gpio_number >= 0)
++		gpio_direction_input(tpd_int_gpio_number);
++	else
++		tpd_gpio_as_int(1);
+ 
+ 	tpd_irq_registration();
+ 	msleep(100);
+@@ -663,8 +674,10 @@
+ 			goto reset_proc;
+ 		}
+ #endif
+-		gpio_free(tpd_rst_gpio_number);
+-		gpio_free(tpd_int_gpio_number);
++		if (tpd_rst_gpio_number >= 0)
++			gpio_free(tpd_rst_gpio_number);
++		if (tpd_int_gpio_number >= 0)
++			gpio_free(tpd_int_gpio_number);
+ 		return -1;
+ 	}
+ 	tpd_load_status = 1;
+@@ -681,9 +694,15 @@
+ 	tpd_auto_upgrade(client);
+ 	msleep(200);/* liuhuan */
+ 	/* Reset CTP */
+-	gpio_direction_output(tpd_rst_gpio_number, 0);
+-	msleep(20);/* liuhuan */
+-	gpio_direction_output(tpd_rst_gpio_number, 1);
++	if (tpd_rst_gpio_number >= 0) {
++		gpio_direction_output(tpd_rst_gpio_number, 0);
++		msleep(20);/* liuhuan */
++		gpio_direction_output(tpd_rst_gpio_number, 1);
++	} else {
++		tpd_gpio_output(1, 0);
++		msleep(20);
++		tpd_gpio_output(1, 1);
++	}
+ 	/* msleep(50);//liuhuan */
+ #endif
+ 	msleep(200);/* liuhuan */
+@@ -743,8 +762,10 @@
+ 	}
+ #endif				/* CONFIG_MTK_I2C_EXTENSION */
+ #endif
+-	gpio_free(tpd_rst_gpio_number);
+-	gpio_free(tpd_int_gpio_number);
++	if (tpd_rst_gpio_number >= 0)
++		gpio_free(tpd_rst_gpio_number);
++	if (tpd_int_gpio_number >= 0)
++		gpio_free(tpd_int_gpio_number);
+ 
+ 	return 0;
+ }
+@@ -756,10 +777,8 @@
+ 	TPD_DMESG("Focaltech FT5x0x I2C Touchscreen Driver...\n");
+ 	tpd->reg = regulator_get(tpd->tpd_dev, "vtouch");
+ 	retval = regulator_set_voltage(tpd->reg, 2800000, 2800000);
+-	if (retval != 0) {
+-		TPD_DMESG("Failed to set reg-vgp6 voltage: %d\n", retval);
+-		return -1;
+-	}
++	if (retval != 0)
++		TPD_DMESG("Failed to set reg-vgp6 voltage: %d (continuing)\n", retval);
+ 	if (i2c_add_driver(&tpd_i2c_driver) != 0) {
+ 		TPD_DMESG("unable to add i2c driver.\n");
+ 		return -1;
+@@ -842,9 +861,15 @@
+ 
+ 	msleep(100);
+ 
+-	gpio_direction_output(tpd_rst_gpio_number, 0);
+-	msleep(20);
+-	gpio_direction_output(tpd_rst_gpio_number, 1);
++	if (tpd_rst_gpio_number >= 0) {
++		gpio_direction_output(tpd_rst_gpio_number, 0);
++		msleep(20);
++		gpio_direction_output(tpd_rst_gpio_number, 1);
++	} else {
++		tpd_gpio_output(1, 0);
++		msleep(20);
++		tpd_gpio_output(1, 1);
++	}
+ 	msleep(20);
+ 
+ #ifdef CONFIG_MTK_SENSOR_HUB_SUPPORT
