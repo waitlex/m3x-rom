@@ -85,16 +85,17 @@ jobs:
           # NOTE: PRODUCT_COPY_FILES from the device tree can overwrite the
           # installed module in system/. The unstripped module output is kept
           # in symbols/system/, so prefer that copy for bring-up inspection.
-          for base in "out/target/product/m3x/symbols/system" "out/target/product/m3x/system"; do
-            [ -d "$base" ] || continue
-            for d in lib lib64 bin etc framework; do
-              [ -d "$base/$d" ] || continue
-              for m in ${{ inputs.modules }}; do
-                find "$base/$d" -maxdepth 2 -name "$m*" -type f 2>/dev/null | while read f; do
-                  rel=${f#$base/}; mkdir -p "$RUNNER_TEMP/out/$( [ "${base##*/}" = system ] && [ "${base%/*}" != "out/target/product/m3x" ] && echo symbols/ )$(dirname $rel)"
-                  cp -v "$f" "$RUNNER_TEMP/out/$( [ "${base%/*}" != "out/target/product/m3x" ] && echo symbols/ )$rel"
-                done
-              done
+          P="out/target/product/m3x"
+          for d in lib lib64 bin etc framework; do
+            for m in ${{ inputs.modules }}; do
+              if [ -d "$P/symbols/system/$d" ]; then
+                find "$P/symbols/system/$d" -maxdepth 2 -name "$m*" -type f 2>/dev/null | while read f; do
+                  rel=${f#$P/symbols/system/}; mkdir -p "$RUNNER_TEMP/out/modules/$rel"; cp -v "$f" "$RUNNER_TEMP/out/modules/$rel"; done
+              fi
+              if [ -d "$P/system/$d" ]; then
+                find "$P/system/$d" -maxdepth 2 -name "$m*" -type f 2>/dev/null | while read f; do
+                  rel=${f#$P/system/}; mkdir -p "$RUNNER_TEMP/out/systemfiles/$rel"; cp -v "$f" "$RUNNER_TEMP/out/systemfiles/$rel"; done
+              fi
             done
           done
           find "$RUNNER_TEMP/out" -type f | head -50
