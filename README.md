@@ -9,6 +9,24 @@ compiled or booted yet** (this Mac has no Linux/x86_64 build environment and
 52 GB free disk, AOSP 10 needs ~200 GB). Everything below marked 未验证 needs a
 first build on a Linux host / the CI workflow.
 
+## Bring-up status — 2026-12-23: boots (sys.boot_completed=1)
+
+- CI ROM build (`run 50815776966`, commit `100fac5`) + self-built 3.18.31
+  kernel `boot-k318b.img` (p25) + custom initramfs (watchdog / SELinux load /
+  ELOOP + charger-mode fixes) + injected system image (p29) boot to the
+  LineageOS 17.1 setup wizard. Screenshot: `/private/tmp/m3x-loop/boot13/screen.png`.
+- Key HAL fixes that got it there: A10 audio policy libs rebuilt from
+  LineageOS 17.1 (`mods3`), `libaudiopolicyservice` etc. restored to AOSP
+  versions, graphics/binder shims (`libmtkshim_gfx/aud/ion`), memtrack stubs,
+  `libvcodecdrv.so` `__pthread_gettid` -> `gettid` symbol redirect (32-bit
+  EGL load), and `libandroid_servers.so` `IGnss::getService` PLT stub returning
+  null (no MTK GNSS HIDL service yet — GPS is non-functional, boot no longer
+  blocks on it).
+- Known gaps: `/system/bin/sdcard` aborts (sdcardfs/FUSE), GPS, camera
+  provider, OMX service symbol, thermal HAL crashes -> next round.
+- Working images/scripts live outside the repo in `/private/tmp/m3x-loop/`
+  (`auto_flash.sh`, `watch_boot*.sh`, `fix20`/`fix25`, `mods3`).
+
 ## Layout
 
 ```
