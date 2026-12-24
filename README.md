@@ -630,3 +630,55 @@ count 0 in RILJ; `settings preferred_network_mode=0,0`, changed to `10,0` but
 not pushed to modem; `AT+ERAT=14,0` is what the init thread sends), and the RF
 side (cal/NVRAM band config looks present under /data/nvram/md/NVRAM) — needs a
 signal-present check or a RAT-mode experiment before blaming hardware.
+
+### Session round 20:00–20:40 on 2026-12-24 — black screen root cause (missing light@2.0 HAL) + shim lost on reboot
+
+1. **Black screen / "开机后黑屏" root cause found.** `dumpsys display` shows
+   `mScreenState=ON`, `mBrightness=33`, `mBacklight=LightsService$LightImpl@…`
+   (not null) — the framework brightness pipeline runs fine — but
+   `/sys/class/leds/lcd-backlight/brightness` stays 0. The AOSP Q JNI
+   (`com_android_server_lights_LightsService.cpp`) does
+   `sp<ILight> hal = ILight::getService(); if (hal == nullptr) return;` — the
+   ROM's VINTF manifest declared `android.hardware.light@2.0::ILight/default`
+   but **no light@2.0 service binary existed** (only the legacy
+   `lights.mt6757.so` blob), so every `setLight_native()` silently returned.
+   Fix: `PRODUCT_PACKAGES += android.hardware.light@2.0-service` in
+   `device/meizu/m3x/device.mk` (AOSP `hardware/interfaces/light/2.0/default`,
+   a passthrough service that wraps the legacy lights HAL).
+2. **Immediate workaround on the device** (until the ROM with the service is
+   flashed): `/data/local/tmp/bl_keepalive.sh` mirrors
+   `dumpsys display`'s `mBrightness` (0 when `mScreenState!=ON`) into the LED
+   node once a second; started detached as root with
+   `(trap '' HUP; setsid nohup sh /data/local/tmp/bl_keepalive.sh &)`.
+   Verified: screen off -> 0, wake -> 33/50, setting changes follow.
+   It is a userspace workaround only (dies on reboot), not part of the ROM.
+3. **The 19:39 shim was no longer on the device.** `/system/vendor/lib64/
+   libm3xrilshim.so` was a 14416 B file from 14:14 — the previous deployment
+   had been lost. With that old shim rild's main thread hung in
+   `requestRadioPower -> mal_nw_set_data_state -> mdfx_conn_send_recv`
+   (forever waiting for an MFI reply: `MFI-Conn: mdfx_conn_send_recv(): FD 24
+   after sending, befor recving!!`), so `ctl.restart rild` / boot ended in a
+   dead radio (all SIM props empty). Rebuilt 24240 B shim from source
+   (`d979914`), pushed, restarted rild: GOT patches applied, AT0/AT1 logging
+   flows again, SIM READY, `EFUN=0 -> EFUN=1`, `+CREG: 3,2` (searching) —
+   i.e. back to the pre-reboot state (still RSSI 255 / no PLMN).
+4. **Radio stack was only on the device by hand.** `init.m3xrild.rc`,
+   `init.rilproxy.rc`, `init.mal.rc` and `libm3xrilshim.so` were not in the
+   device tree, so any system.img reflash would drop the whole RIL stack.
+   Added `rootdir/etc/init.{m3xrild,rilproxy,mal}.rc` (installed to
+   `/vendor/etc/init` via rootdir/Android.mk) and `libm3xrilshim` to
+   `PRODUCT_PACKAGES`. The CI libs tarball now also collects rild, the shim,
+   those rc files and the light service.
+5. **Shim diag**: overridden AT commands (`ATOVR`) now dump their response
+   lines too. `AT+ERAT?`/`AT+ERAT=?` answers look like the stale
+   `+EAPN: "this_is_an_invalid_apn"` line (the override response list is not
+   reliable), so the modem RAT value cannot be confirmed that way yet.
+   Disassembly of `mtk_initializeCallback` (mtk-ril.so 0x96dfc) shows the
+   `AT+ERAT=14,0` sent at init is the branch taken when
+   `getActiveModemType() & ~2 == 4` (CDMA/SVLTE modem) and not
+   `isLteLimitedProject` — i.e. 14/0 looks like the CDMA+LTE default, not an
+   obviously wrong setting.
+6. **CI**: run 25 (17de41c, light service only) and run 26 (03ce329, + radio
+   packaging) were triggered; failure/success to be checked, then the light
+   service binary + rc from the `m3x-rebuilt-libs.tar.gz` release asset can be
+   pushed directly to `/system/vendor/bin/hw` + `/system/vendor/etc/init`.
