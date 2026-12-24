@@ -520,3 +520,55 @@ Goal: make the China Telecom (CSIM) card register on the network. Progress so fa
   SIM hot-plug EINT `[0,8]`) were re-applied to the new CI dtb by
   `/private/tmp/m3x-loop/dtb_fix_reapply.py` (reproduces old `dtb_k335.bin`
   byte-identically on the pre-k336 dtb, then applied to the k336 dtb).
+
+## RIL shim progress (2026-12-24, M3X / MT6757 / A6 mtk-ril.so)
+
+- Bridge works up to AT: `mal_nw_set_data_state()` stub + `getRadioState(0)`
+  wait in `RIL_Init` (device stays in `radio state -> 0` / `onStateRequest -> 10`).
+- Blocking bug found by stack sampling: every `GET_SIM_STATUS` (id=1) takes
+  ~6s then returns `GENERIC_FAILURE`.  Main thread sits in
+  `getCardStatus+0x220 -> sleepMsec` — the 30x200ms retry loop, only entered
+  when `getSIMStatus()` returns 9, i.e. when `at_send_command_singleline()`
+  returns -5.
+- mtk-ril `at_send_command_full` (0x5e674) returns -5 in two cases:
+  1. `pthread_equal(ctx->reader, pthread_self())` true -> "Invalid Thread";
+  2. `ctx->owner` (ctx+0x18) non-zero -> "Occupied Thread ...".
+  Channel ctx from `getChannelCtxbyProxy(0)` (mtk-ril export): observed at
+  boot `reader=543925366096 self=544192507600 owner=0` (i.e. reader != self,
+  owner 0) — so neither obvious -5 branch matched in that sample; further
+  instrumentation (`pthread_equal` interposition, already built into the shim
+  as `M3XRIL: pthread_equal(...) -> 1` log) still needs a boot to confirm.
+- Diagnostic hooks left in `m3x_rilshim.c` (current working tree): ctx
+  reader/owner observer, `pthread_equal` interposition, AT1 log hook (not
+  reached — mtk-ril resolves its own exported symbols internally), shimlog
+  file logger (rild cannot create files under /data/local/tmp even in
+  permissive mode, so it is a no-op; use logcat tag M3XRIL).
+- Deployed shim: `/system/vendor/lib64/libm3xrilshim.so`, 12968 bytes,
+  md5 `2708ea2beb7933b914fd3a3e617e7e08` (flushed + synced in recovery,
+  p29 unmounted). Device was left in recovery pending a reboot.
+
+### Boot capture 18:43 and cond_timedwait nsec bug (2026-12-24 later)
+
+- Watcher capture (`/private/tmp/m3x-loop/bootcap/`): ctx monitor shows ch0/px0
+  occupied from boot on, `sender` never clears, `pend=0x..be0e0 type=0 f8=0`,
+  STUCK log every 3s past 170s. `debuggerd -b` (three samples) has timer
+  thread sysTid=1384 permanently at `0x5d398 pthread_cond_timedwait` <-
+  `0x5e7ec` <- `flightModeBoot+100` <- `0x318f0` <- `libril userTimerCallback`.
+- Reading the wait loop at `0x5d30c`: the deadline is built at 0x5d488 as
+  `tv_sec = now.tv_sec + ms/1000`,
+  `tv_nsec = (ms%1000)*1000*1000 + now.tv_usec*1000` (no carry), so whenever
+  `(ms%1000)*1000 + tv_usec >= 1000000` the timespec has tv_nsec >= 1e9.
+  bionic rejects that with EINVAL; the loop only special-cases ETIMEDOUT
+  (0x6e) at 0x5d3a0 and goes back to 0x5d3a8 -> 0x5d390 forever, holding the
+  channel mutex ctx+0x34.  That is why the OK seen in strace never reaches the
+  waiter, why ctx+0x18 stays set, and why every other AT command fails -5.
+- Shim now interposes `pthread_cond_timedwait()` and normalises the timespec
+  (carry nsec into tv_sec), logging `M3XRIL: cond_timedwait nsec fix ...` the
+  first 20 times.  New build 15096 B, md5
+  `463427781b6bbf4bedd1e7b8271b262a` (`/private/tmp/m3x-loop/libm3xrilshim.so`).
+  Not yet pushed: the phone dropped off USB right after the capture.
+- `/private/tmp/m3x-loop/on_reconnect.sh` is running detached
+  (log `/private/tmp/m3x-loop/bootcap2/watch.log`): waits for adb state
+  `device` + `sys.boot_completed=1`, tries `mount -o rw,remount /system`,
+  pushes the new shim (md5 verify), clears logcat, kills com.android.phone,
+  and saves logcat + 3x debuggerd stacks + props to `bootcap2/`.
