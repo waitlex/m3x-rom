@@ -159,9 +159,9 @@ index 00000000..dcd60003
 +#define set_gpio_lcd_bias_enn(cmd) lcm_util.set_gpio_lcd_enn_bias(cmd)
 +#define set_gpio_lcd_vddi18(cmd) lcm_util.set_gpio_lcd_vddi18(cmd)
 +#else
-+/* MT6757 LCM_UTIL_FUNCS has no enn_bias/vddi18 callbacks; panel rails are DTS/pinctrl driven */
-+#define set_gpio_lcd_bias_enn(cmd) do { (void)(cmd); } while (0)
-+#define set_gpio_lcd_vddi18(cmd) do { (void)(cmd); } while (0)
++/* panel rails via ddp_dsi pinctrl states: GPIO17 ENP, GPIO18 ENN, GPIO61 VDDI1.8V */
++#define set_gpio_lcd_bias_enn(cmd) lcm_util.set_gpio_lcd_enn_bias(cmd)
++#define set_gpio_lcd_vddi18(cmd) lcm_util.set_gpio_lcd_vddi18(cmd)
 +#endif
 +#define ESD_CHECK
 +
@@ -15213,3 +15213,181 @@ diff --git a/drivers/input/touchscreen/mediatek/tpd_setting.c b/drivers/input/to
  /* #endif */
  /* #ifdef TPD_TYPE_CAPACITIVE */
  int tpd_type_cap = 0;
+diff --git a/arch/arm64/boot/dts/mz6757_66_92_m.dts b/arch/arm64/boot/dts/mz6757_66_92_m.dts
+index 2a2a564..95849dc 100644
+--- a/arch/arm64/boot/dts/mz6757_66_92_m.dts
++++ b/arch/arm64/boot/dts/mz6757_66_92_m.dts
+@@ -849,7 +849,7 @@
+ 
+ 	mtkfb_pins_lcd_bias_enp0: lcd_bias_enp0_gpio {
+ 		pins_cmd_dat {
+-			pins = <PINMUX_GPIO12__FUNC_GPIO12>;
++			pins = <PINMUX_GPIO17__FUNC_GPIO17>;
+ 			slew-rate = <1>;
+ 			output-low;
+ 		};
+@@ -857,7 +857,39 @@
+ 
+ 	mtkfb_pins_lcd_bias_enp1: lcd_bias_enp1_gpio {
+ 		pins_cmd_dat {
+-			pins = <PINMUX_GPIO12__FUNC_GPIO12>;
++			pins = <PINMUX_GPIO17__FUNC_GPIO17>;
++			slew-rate = <1>;
++			output-high;
++		};
++	};
++
++	mtkfb_pins_lcd_bias_enn0: lcd_bias_enn0_gpio {
++		pins_cmd_dat {
++			pins = <PINMUX_GPIO18__FUNC_GPIO18>;
++			slew-rate = <1>;
++			output-low;
++		};
++	};
++
++	mtkfb_pins_lcd_bias_enn1: lcd_bias_enn1_gpio {
++		pins_cmd_dat {
++			pins = <PINMUX_GPIO18__FUNC_GPIO18>;
++			slew-rate = <1>;
++			output-high;
++		};
++	};
++
++	mtkfb_pins_lcd_dvdd1v8_off: lcd_dvdd1v8_off_gpio {
++		pins_cmd_dat {
++			pins = <PINMUX_GPIO61__FUNC_GPIO61>;
++			slew-rate = <1>;
++			output-low;
++		};
++	};
++
++	mtkfb_pins_lcd_dvdd1v8_on: lcd_dvdd1v8_on_gpio {
++		pins_cmd_dat {
++			pins = <PINMUX_GPIO61__FUNC_GPIO61>;
+ 			slew-rate = <1>;
+ 			output-high;
+ 		};
+@@ -869,7 +901,9 @@
+ 
+ &mtkfb {
+ 	pinctrl-names = "default", "mode_te_gpio", "mode_te_te", "lcm_rst_out0_gpio",
+-	"lcm_rst_out1_gpio", "lcd_bias_enp0_gpio", "lcd_bias_enp1_gpio";
++	"lcm_rst_out1_gpio", "lcd_bias_enp0_gpio", "lcd_bias_enp1_gpio",
++	"lcd_bias_enn0_gpio", "lcd_bias_enn1_gpio",
++	"lcd_dvdd1v8_off_gpio", "lcd_dvdd1v8_on_gpio";
+ 	pinctrl-0 = <&mtkfb_pins_default>;
+ 	pinctrl-1 = <&mtkfb_pins_mode_te_gpio>;
+ 	pinctrl-2 = <&mtkfb_pins_mode_te_te>;
+@@ -877,6 +911,10 @@
+ 	pinctrl-4 = <&mtkfb_pins_lcm_reset1>;
+ 	pinctrl-5 = <&mtkfb_pins_lcd_bias_enp0>;
+ 	pinctrl-6 = <&mtkfb_pins_lcd_bias_enp1>;
++	pinctrl-7 = <&mtkfb_pins_lcd_bias_enn0>;
++	pinctrl-8 = <&mtkfb_pins_lcd_bias_enn1>;
++	pinctrl-9 = <&mtkfb_pins_lcd_dvdd1v8_off>;
++	pinctrl-10 = <&mtkfb_pins_lcd_dvdd1v8_on>;
+ 	status = "okay";
+ };/* DISPSYS GPIO standardization end */
+ 
+diff --git a/drivers/misc/mediatek/lcm/inc/lcm_drv.h b/drivers/misc/mediatek/lcm/inc/lcm_drv.h
+index 70034f7..abbb288 100644
+--- a/drivers/misc/mediatek/lcm/inc/lcm_drv.h
++++ b/drivers/misc/mediatek/lcm/inc/lcm_drv.h
+@@ -792,6 +792,8 @@ typedef struct {
+ 	int (*set_gpio_dir)(unsigned int pin, unsigned int dir);
+ 	int (*set_gpio_pull_enable)(unsigned int pin, unsigned char pull_en);
+ 	long (*set_gpio_lcd_enp_bias)(unsigned int value);
++	long (*set_gpio_lcd_enn_bias)(unsigned int value);
++	long (*set_gpio_lcd_vddi18)(unsigned int value);
+ 	void (*dsi_set_cmdq_V11)(void *cmdq, unsigned int *pdata, unsigned int queue_size,
+ 				  unsigned char force_update);
+ 	void (*dsi_set_cmdq_V22)(void *cmdq, unsigned cmd, unsigned char count,
+diff --git a/drivers/misc/mediatek/video/mt6757/dispsys/ddp_dsi.c b/drivers/misc/mediatek/video/mt6757/dispsys/ddp_dsi.c
+index b2ebec9..9bb79d9 100644
+--- a/drivers/misc/mediatek/video/mt6757/dispsys/ddp_dsi.c
++++ b/drivers/misc/mediatek/video/mt6757/dispsys/ddp_dsi.c
+@@ -3014,9 +3014,37 @@ long lcd_enp_bias_setting(unsigned int value)
+ 
+ #if !defined(CONFIG_MTK_LEGACY)
+ 	if (value)
+-		ret = disp_dts_gpio_select_state(DTS_GPIO_STATE_LCD_BIAS_ENP);
++		ret = disp_dts_gpio_select_state(DTS_GPIO_STATE_LCD_BIAS_ENP1);
+ 	else
+-		ret = disp_dts_gpio_select_state(DTS_GPIO_STATE_LCD_BIAS_ENN);
++		ret = disp_dts_gpio_select_state(DTS_GPIO_STATE_LCD_BIAS_ENP0);
++#endif
++
++	return ret;
++}
++
++long lcd_enn_bias_setting(unsigned int value)
++{
++	long ret = 0;
++
++#if !defined(CONFIG_MTK_LEGACY)
++	if (value)
++		ret = disp_dts_gpio_select_state(DTS_GPIO_STATE_LCD_BIAS_ENN1);
++	else
++		ret = disp_dts_gpio_select_state(DTS_GPIO_STATE_LCD_BIAS_ENN0);
++#endif
++
++	return ret;
++}
++
++long lcd_vddi18_setting(unsigned int value)
++{
++	long ret = 0;
++
++#if !defined(CONFIG_MTK_LEGACY)
++	if (value)
++		ret = disp_dts_gpio_select_state(DTS_GPIO_STATE_LCD_DVDD1V8_ON);
++	else
++		ret = disp_dts_gpio_select_state(DTS_GPIO_STATE_LCD_DVDD1V8_OFF);
+ #endif
+ 
+ 	return ret;
+@@ -3096,6 +3124,8 @@ int ddp_dsi_set_lcm_utils(DISP_MODULE_ENUM module, LCM_DRIVER *lcm_drv)
+ 	utils->set_gpio_pull_enable = (int (*)(unsigned int, unsigned char))mt_set_gpio_pull_enable;
+ #else
+ 	utils->set_gpio_lcd_enp_bias = lcd_enp_bias_setting;
++	utils->set_gpio_lcd_enn_bias = lcd_enn_bias_setting;
++	utils->set_gpio_lcd_vddi18 = lcd_vddi18_setting;
+ #endif
+ #endif
+ 
+diff --git a/drivers/misc/mediatek/video/mt6757/videox/disp_dts_gpio.c b/drivers/misc/mediatek/video/mt6757/videox/disp_dts_gpio.c
+index a76233b..9eddfde 100644
+--- a/drivers/misc/mediatek/video/mt6757/videox/disp_dts_gpio.c
++++ b/drivers/misc/mediatek/video/mt6757/videox/disp_dts_gpio.c
+@@ -24,7 +24,11 @@ static const char *this_state_name[DTS_GPIO_STATE_MAX] = {
+ 	"lcm_rst_out0_gpio",
+ 	"lcm_rst_out1_gpio",
+ 	"lcd_bias_enp0_gpio",
+-	"lcd_bias_enp1_gpio"
++	"lcd_bias_enp1_gpio",
++	"lcd_bias_enn0_gpio",
++	"lcd_bias_enn1_gpio",
++	"lcd_dvdd1v8_off_gpio",
++	"lcd_dvdd1v8_on_gpio"
+ };
+ 
+ /* pinctrl implementation */
+diff --git a/drivers/misc/mediatek/video/mt6757/videox/disp_dts_gpio.h b/drivers/misc/mediatek/video/mt6757/videox/disp_dts_gpio.h
+index b48281a..b5526d7 100644
+--- a/drivers/misc/mediatek/video/mt6757/videox/disp_dts_gpio.h
++++ b/drivers/misc/mediatek/video/mt6757/videox/disp_dts_gpio.h
+@@ -27,8 +27,12 @@ typedef enum tagDTS_GPIO_STATE {
+ 	DTS_GPIO_STATE_TE_MODE_TE,	/* mode_te_te */
+ 	DTS_GPIO_STATE_LCM_RST_OUT0,
+ 	DTS_GPIO_STATE_LCM_RST_OUT1,
+-	DTS_GPIO_STATE_LCD_BIAS_ENN,
+-	DTS_GPIO_STATE_LCD_BIAS_ENP,
++	DTS_GPIO_STATE_LCD_BIAS_ENP0,
++	DTS_GPIO_STATE_LCD_BIAS_ENP1,
++	DTS_GPIO_STATE_LCD_BIAS_ENN0,
++	DTS_GPIO_STATE_LCD_BIAS_ENN1,
++	DTS_GPIO_STATE_LCD_DVDD1V8_OFF,
++	DTS_GPIO_STATE_LCD_DVDD1V8_ON,
+ 	DTS_GPIO_STATE_MAX,	/* for array size */
+ } DTS_GPIO_STATE;
+ 
