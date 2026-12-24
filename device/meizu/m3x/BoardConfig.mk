@@ -111,13 +111,13 @@ BOARD_USES_ALSA_AUDIO := true
 BOARD_HAVE_BLUETOOTH := true
 BOARD_BLUETOOTH_DOES_NOT_USE_RFKILL := true
 
-# RIL: Meizu ships the stock MTK rild stack (mtkrild + mtkrildmd2, c6m_3rild).
-# Do not start the AOSP rild in parallel with it. 未验证 on Android 10.
-# base_vendor.mk always packages libril + libreference-ril; keeping the AOSP
-# libril module lets that pair build. rild itself stays skipped because
-# ENABLE_VENDOR_RIL_SERVICE is set, so only stock mtkrild runs.
+# RIL: build the AOSP rild + libril (HIDL IRadio bridge) so a standard
+# Radio HAL can be served from mtk-ril.so via libm3xrilshim.so (see
+# rilshim/).  mtk-ril.so is the stock Flyme A6 vendor RIL (RIL_InitSocket).
+# ENABLE_VENDOR_RIL_SERVICE=false un-gates hardware/ril/rild; the old stock
+# mtkrild + Sony ril-proxy pair stays in the tree only until this path works.
 BOARD_PROVIDES_LIBRIL := false
-ENABLE_VENDOR_RIL_SERVICE := true
+ENABLE_VENDOR_RIL_SERVICE := false
 
 # SELinux
 BOARD_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/vendor
