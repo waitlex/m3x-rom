@@ -215,6 +215,16 @@ jobs:
               if [ -f "$SYS/$d/$n" ]; then cp -v "$SYS/$d/$n" "$RUNNER_TEMP/libs/$d/"; fi
             done
           done
+          # Light HIDL service (android.hardware.light@2.0-service) -> /vendor/bin/hw + /vendor/etc/init
+          for f in vendor/bin/hw/android.hardware.light@2.0-service \
+                   vendor/etc/init/android.hardware.light@2.0-service.rc; do
+            if [ -f "$SYS/$f" ]; then
+              mkdir -p "$RUNNER_TEMP/libs/$(dirname "$f")"
+              cp -v "$SYS/$f" "$RUNNER_TEMP/libs/$f"
+            else
+              echo "MISSING $SYS/$f" || true
+            fi
+          done
           tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/m3x-rebuilt-libs.tar.gz" libs
           ls -la "$RUNNER_TEMP/m3x-rebuilt-libs.tar.gz"
 

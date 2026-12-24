@@ -50,6 +50,14 @@ PRODUCT_PACKAGES += \
     init.m3x.rc
 
 # ------------------------------------------------------------------------------
+# Lights (AOSP light@2.0 HIDL wrapper around the MTK legacy lights.mt6757.so blob)
+# Without this service ILight::getService() returns null in LightsService JNI and
+# the framework never writes /sys/class/leds/lcd-backlight/brightness (black screen).
+# ------------------------------------------------------------------------------
+PRODUCT_PACKAGES += \
+    android.hardware.light@2.0-service
+
+# ------------------------------------------------------------------------------
 # Audio (AOSP audio@2.0 HIDL wrapper + MTK legacy audio.primary.mt6757.so blob)
 # ------------------------------------------------------------------------------
 PRODUCT_PACKAGES += \
