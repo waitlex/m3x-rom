@@ -766,3 +766,33 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
 - 已尝试：fb0 blank 1→0（无日志、无效果，该节点写无效）；brightness 置 255 便于确认背光。
 - 待办（下一版 boot，k337）：修 `lcm_resume` 路径（例如 resume 里直接走完整
   lcm_init 重初始化序列/调整 reset 时序/或 suspend 仅关背光不切偏压），需要 CI 重编 kernel。
+
+### 00:20 轮（k337）：启用 ft8716 完整初始化表，resume 重新上电后完整初始化面板
+- 根因确认：k336 的 ft8716 驱动里 `lcm_slpout` 开头的整段寄存器初始化表
+  （0xff/0x00/0xC0/0xC2/0xC3/0xCD/0xA5/0xCF/0xF6 等）被 `#if 0` 禁用，只保留
+  `0x00 0x00 / 0x99 0x9527 / 0x35 0 / 0x11 / delay 120ms`；开机时靠 LK 已初始化的
+  面板状态才能显示。k336 在 suspend 里 `POWER_OFF_SUSPEND` 把 ENN/ENP/VDDI18 全部
+  断电后，resume 只发了 0x11+0x29，面板寄存器配置全丢 → 背光亮、无图像。
+- k337 改动（kernel-318 commit `76d395a`）：patch 第 204 行 `#if 0` → `#if 1`，
+  让 `lcm_resume()` 的 `lcm_power_switch(1)` 之后重新下发完整初始化表再 0x11+0x29。
+  文件新增 hunk 行数仍为 538，CI run `51620120689` 成功，产物 `Image.gz-dtb`
+  大小 7581222（sha1 blob 1a0e99ea…），`gzip -dc` 解出 17894432B Image。
+- 打包：新增 `/private/tmp/m3x-loop/pack_boot.py`（以 boot-k335.img 为底，从 2048
+  字节页头 + kernel + ramdisk 重组，已用 k336 kernel 复现出与 boot-k336.img 字节一致
+  的镜像验证），生成 `boot-k337.img`（8017920B，md5 5e3d6a29ebb2fe1d68a280e0ba3fdd8a）。
+- 刷入：在开机状态的 Android 里 `dd` 到 p25 返回 rc=0 但读回仍是旧 k336 头（ksize
+  7581865），说明运行态下 boot 分区写入被静默丢弃；仍走 recovery 流程
+  （`/private/tmp/m3x-loop/do_flash_k337.sh`：reboot recovery → push → dd p25 →
+  回读 md5 27b3c4b7… 一致 → reboot）。重启后 `uname -a` 显示 #1 SMP PREEMPT
+  Thu Dec 24 16:05:29 UTC 2026，确认运行 k337。
+- 重启后新发现：`/system/vendor/bin/m3x_bl_keepalive.sh` 与
+  `/system/vendor/etc/init/init.m3xbl.rc` 在 p29 上丢失（p29 是无日志 ext4：
+  `EXT4-fs (mmcblk0p29): mounted filesystem without journal`，上次写入可能未落盘），
+  导致开机后 `lcd-backlight=0`（系统亮屏但整屏全黑）。已 remount rw 重新写入两文件
+  （md5 0b333d2d… / 3d269178…）并手动启动脚本，亮度恢复 255。
+- 验证（k337 运行中）：`input keyevent 26` 灭屏 → `mWakefulness=Dozing`、
+  `lcm_power_switch enable = 0`、亮度 0；再按 → `Awake`、
+  `lcm_power_switch enable = 1`（124.71s）、`disp_pwm_set_backlight_cmdq level_1024=1023`、
+  亮度 255；连续 3 轮灭/亮循环状态都稳定，无掉线、无 ANR、uptime 连续；截屏
+  `screen/k337_now.png` 为正常锁屏（12:23 12月25日周五）。
+- 待用户确认：锁屏→解锁后屏幕是否出图（只能肉眼确认）。
