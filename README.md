@@ -713,3 +713,20 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
 - Device tree: `rootdir/etc/m3x_bl_keepalive.sh` + `rootdir/etc/init.m3xbl.rc`
   added to `rootdir/Android.mk` and `PRODUCT_PACKAGES` so future builds carry
   the workaround too (the real fix remains the light@2.0 service in 17de41c).
+
+### 22:01 轮：锁屏后死机复现窗口 + 亮度/常亮兜底（2026-12-24）
+- 21:38:13 锁屏后设备 USB 掉线（硬件级复位），重新枚举为 `0x0e8d/20ff` 且无 adb，
+  直到 22:00 用户长按电源键重启（`ro.boot.bootreason=power_key`）才回来。
+- 重启后 21:33 写入的 `/system/vendor/etc/init/init.m3xbl.rc`、`/system/vendor/bin/m3x_bl_keepalive.sh`
+  丢失：`mount -o rw,remount /` 后重新 push（644/755），`sync`，清旧 pid 文件后手工起动
+  （pid 2349）。`settings put system screen_brightness 150` + `screen_brightness_mode 0`
+  后 `mBrightness=150`，脚本同步 `lcd-backlight/brightness=150`。
+- 锁屏测试：22:17:36 电源键 -> Dozing / screen OFF / backlight 0；22:18:47 用户唤醒
+  （WAKE_REASON_POWER_BUTTON），之后 5 分钟 adb 轮询存活，未复现复位（本次休眠仅 72s）。
+- 兜底（根因未明时保证可用）：`settings put global stay_on_while_plugged_in 7`、
+  `screen_off_timeout=2147483647`、`screen_brightness=150`。插 USB 时屏幕不会熄灭，
+  绕开休眠/屏灭路径。
+- 遗留观察：init（pid 226）持续占约 60-90% 单核内核态时间；dmesg 显示 hps_main 反复
+  CPU hotplug，hwservicemanager 反复 `ctl.interface_start` 请求缺失的
+  `android.hardware.biometrics.fingerprint@2.1`、`vendor.lineage.trust@1.0`
+  （init 报 Could not find）。尚未处理。
