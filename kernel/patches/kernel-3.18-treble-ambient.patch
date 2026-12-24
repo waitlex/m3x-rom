@@ -201,7 +201,7 @@ index 00000000..dcd60003
 +	{REGFLAG_END_OF_TABLE, 0x00, {} }
 +};
 +static struct LCM_setting_table lcm_slpout[] = {
-+#if 0
++#if 1
 +	{0xff,3,{0x87,0x16,0x01}},
 +	{0x00,1,{0x80}},
 +	{0xff,2,{0x87,0x16}},
