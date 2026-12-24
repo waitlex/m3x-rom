@@ -730,3 +730,7 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
   CPU hotplug，hwservicemanager 反复 `ctl.interface_start` 请求缺失的
   `android.hardware.biometrics.fingerprint@2.1`、`vendor.lineage.trust@1.0`
   （init 报 Could not find）。尚未处理。
+- 亮度桥接改为优先读 `settings get system screen_brightness`（屏幕 ON 时），避免框架
+  “dim” 把 `mBrightness` 压到 10 时面板跟着变暗；屏幕非 ON 仍写 0。已更新
+  `device/meizu/m3x/rootdir/etc/m3x_bl_keepalive.sh` 并 push 到设备重启脚本（pid 8909，
+  实测 backlight=150）。
