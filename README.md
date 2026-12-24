@@ -151,3 +151,372 @@ proven until a build runs:
    Sony ones, re-check against the M3X blobs).
 5. **SELinux** — build runs `androidboot.selinux=permissive`; the M3X policy is
    minimal (wmtWifi/ccci types only).
+
+## Current runtime status (2026-12-23)
+
+Booted on device M92QACPTWY3CB with `boot-k330.img` (kernel 3.18, ft8716 ESD
+check disabled → no flicker, FocalTech FT5x0x touch enabled, identity touch
+calibration matrix; p25 md5 `be8c9da1f1c9660c0d0c4235328916c0` for the
+2048-byte-aligned payload) + `system_fix38.img.gz` (Android 10 system
+image, raw md5 `e1a8d17d7924c4c0e830c70b643e9440`, gz md5
+`f99bd6f9651913059c47edb317f60711`).
+
+- Display: `ro.surface_flinger.primary_display_orientation=ORIENTATION_180`
+  compensates the hardware-inverted Sharp panel; `ESD=0`.
+- Camera (Snap): **working** — live color preview (1440x1080 RGBA_8888) and
+  shutter capture (3008x4000 JPEG with EXIF saved to
+  `/data/media/0/DCIM/Camera/`). Enabled by LD_PRELOAD `libcamstub.so` (A6→A10
+  preview_stream_ops bridge, SensorListener stub, gralloc lock bypass,
+  YV12→RGBA conversion) plus two patches in `libcam3_hwnode.so`.
+- `/system/bin/sdcard`: bind-mount replacement (no sdcardfs in kernel).
+- Touchscreen: **working** — M3X uses a FocalTech FT8716 at I2C `0x38`
+  (`mediatek,cap_touch`), NOT the Goodix GT1151 @`0x5d` that the upstream
+  `mz6757_66_92_m` defconfig/DTB assumed. Kernel patch (`kernel-318` branch,
+  commit `005b4dda`) switches `CONFIG_TOUCHSCREEN_MTK_GT1151` →
+  `CONFIG_TOUCHSCREEN_MTK_FT5X0X`, adds pinctrl GPIO fallback when
+  `rst-gpio`/`int-gpio` are absent, fixes `tpd_rst_gpio_number` extern type,
+  sets `CONFIG_LOG_BUF_SHIFT=20`, and silences the i2c-mtk ACK-error flood.
+  Boot DTB patches (applied at boot-image pack time):
+  `cap_touch@5d` → `cap_touch@38` (`reg=0x38`), and `rstoutput0/1` pinctrl
+  `pins` `0x0a00` → `0x3800` (real M3X touch RST GPIO, matches stock DTB).
+  Result: `Touch Panel Device Probe PASS`, `input: mtk-tpd` registered with
+  ABS_MT + BTN_TOUCH, `ft5x0x` bound to `0-0038`.
+- Touch calibration: the upstream `ft5x0x` driver's
+  `TPD_CALIBRATION_MATRIX_ROTATION_NORMAL/FACTORY` were hardcoded for an
+  800x1280 reference board (`{-4096,0,800*4096,0,-4096,1280*4096,0,0}` →
+  `x'=800-x, y'=1280-y`), which truncated/mis-scaled coordinates on the
+  1080x1920 M3X panel. Because `ORIENTATION_180` already compensates the
+  hardware-inverted panel at the display side (and InputFlinger viewport
+  orientation is 0), the FT8716 IC's raw coordinates are already in visual
+  upright order. Determined empirically with `getevent -lt /dev/input/event5`
+  (visual top-left → `(131,64)`, visual bottom-right → `(973,1883)` under the
+  identity matrix, vs `(119,1841)`/`(960,41)` under a 180-deg matrix): the
+  correct calibration is the **identity matrix** `{4096,0,0,0,4096,0,0,0}`
+  (`x'=x, y'=y`). Patched `TPD_CALIBRATION_MATRIX_ROTATION_NORMAL/FACTORY`
+  accordingly and kept `/sys/module/tpd_setting/parameters/tpd_def_calmat`
+  writable (0664) for runtime tuning. Verified: touch direction fully aligned
+  with display (user confirmed).
+- Navigation / Home: **working** — `framework-res.apk` has
+  `config_showNavigationBar=false` (Meizu mBack had no on-screen nav bar), so
+  `qemu.hw.mainkeys=0` was appended to `/system/build.prop` to force the
+  Android 3-button nav bar. `NavigationBar0#0` is present in SurfaceFlinger;
+  on-screen Back / Home / Recents verified (tap Home returns from Settings to
+  Launcher). Persisted in `system_fix38.img.gz` (recovery `dd` to
+  `/dev/block/mmcblk0p29`; flash script `/private/tmp/m3x-loop/flash_fix38.sh`).
+- Battery / fuel gauge: **working** — battery level used to stay stuck at 50%
+  (`dumpsys battery`: `level=50, voltage=0, temperature=0`, kernel
+  `SOC 0:-100:-1, bcct 0:0`) even though `batt_vol=4308` mV (near full 4.35 V).
+  Root cause: MTK's userspace coulomb-counter daemon `/system/bin/fuelgauged`
+  (with `/system/lib/libfgauge.so` and kernel `/sys/devices/platform/battery_meter/`)
+  was present, and `init.mt6757.rc` called `start fuelgauged`, but the
+  `service fuelgauged` definition from stock `init.mt6757.rc:1633` had been
+  dropped during the A10 bring-up, so the daemon never started and the kernel
+  fell back to a static `capacity=50`. Restored the stock service stanza at the
+  end of `/system/vendor/etc/init/hw/init.mt6757.rc` on p29 (recovery
+  `mount -t ext4 /dev/block/mmcblk0p29 /mnt/system`, then edit
+  `/mnt/system/system/vendor/etc/init/hw/init.mt6757.rc`):
+  ```
+  service fuelgauged /system/bin/fuelgauged
+      class main
+      user root
+      group root
+  ```
+  Verified after reboot: `fuelgauged` auto-started (pid 397), `capacity=100`,
+  `dumpsys battery level=100, status=5 (FULL)`, `batt_vol=4310`, `batt_temp=220`.
+- DTB I2C topology corrections (`boot-k332.img`, p25): comparing the stock
+  Flyme DTB (`/private/tmp/m3x-loop/stock_dtb.bin`) against the upstream
+  `mz6757_66_92_m` DTB revealed several wrong I2C bus/address assignments
+  (same class of mismatch as the GT1151 vs FT8716 touch panel):
+  - Speaker amp: upstream `speaker_amp@34` on `/i2c@11014000` (i2c-1) →
+    moved to `/i2c@1100f000` (i2c-3), matching stock `tfa98xx@34`. Result:
+    `rt5509 1-0034: power on fail 1` (-121) became `rt5509 3-0034: get chip
+    rev fail`, i.e. the device at 3-0034 ACKs but is an NXP TFA98xx, not a
+    Realtek RT5509. Defconfig has `CONFIG_SND_SOC_RT5509=y` and
+    `# CONFIG_MTK_NXP_TFA9890 is not set`, so the ASoC card still fails with
+    `CODEC DAI rt5509-aif1 not registered` — enabling the TFA9890 codec and
+    matching the ASoC machine DAI is required for audio output.
+  - Front camera: upstream `/i2c@11017000/camera_sub@10` (i2c-4, 0x10) →
+    renamed `camera_sub@36`, reg `0x36`, moved to `/i2c@11015000` (i2c-2),
+    matching stock. `/sys/bus/i2c/devices/2-0036` now appears, but the
+    Camera HAL still enumerates only the back camera (vendor sensorlist /
+    imgsensor work remaining).
+  - Equal-length DTB node moves were done with `dtb_move_node.py` /
+    `dtb_fix_camsub.py` (structure block only, no header/strings/phandle
+    changes). Both `fuelgauged` and the identity touch matrix remain intact.
+- Known remaining: Meizu mBack capacitive key / `mz_gesture_ts` (physical
+  mBack tap/long-press not ported; on-screen nav bar provides Home/Back/Recents),
+  front camera, audiofx, OMX/GPS/sensorservice; preview ~3-4 fps due to
+  software YUV→RGB.
+
+### Baseband / China Telecom CDMA SIM — IN PROGRESS (bottom layer reads SIM, Android Telephony still absent)
+
+Goal: make the China Telecom (CSIM) card register on the network. Progress so far:
+
+- Boot-platform prerequisites (`boot-k334.img`, `boot-k335.img`, p25):
+  - NOP'd 6 ARM64 instructions in the ramdisk `init` (`M3XWRAP16` wrapper, VAs
+    `0x21d95c/0x21d960/0x21da70/0x21da74/0x21daf0/0x21daf4`) that rewrote
+    `/fstab.mt6757` and `/system/vendor/etc/fstab.mt6757` flags into invalid
+    placeholders; created missing mount-point dirs on p29. `/nvdata`, `/protect_f`,
+    `/protect_s`, `/nvcfg`, `/persist`, `/custom` all mount; `/data/nvram/APCFG/APRDCL/MD_SBP`
+    visible; `mtk.md1.status=ready`, `mtk.md3.status=ready`.
+  - `boot-k335.img` changed DTB `/eintc@1000b000/MD1_SIM1_HOT_PLUG_EINT@0/interrupts`
+    from `[0,4]` to `[0,8]` (matching stock). This made the bottom-layer `mtkrild`
+    read the Telecom card: `AT< +ICCID: 89860320940203822052`,
+    `[ril.iccid.sim1]=89860320940203822052`, `[gsm.ril.uicctype]=CSIM`,
+    `D RIL-SIM : isSimInserted(): rid: 0, sim_inserted_status: 1`,
+    `RIL_UNSOL_EUSIM_READY`, `UICC 0 Type identified as 1`, card type `USIM,RUIM,CSIM` (14).
+- Full RIL bring-up (all four stacks `running`): `ril-daemon-mtk` (mtkrild),
+  `ril-proxy`, `viarild` (C2K), `mal-daemon` (mtkmal). Recovered from stock
+  `stock_system.img` with `/private/tmp/m3x-loop/ext4get.py` the real 64-bit
+  `libratconfig.so`, `libmal.so`, `libmdfx.so`, `mtk-rilproxy.so`, `rilproxy`,
+  `librilproxy*.so`, plus 32-bit `viarild`, `libviatelecom-withuim-ril.so`,
+  `librilutils.so`, `libril.so`, `mtkmal`.
+  - Android 10 init socket env naming (`ANDROID_SOCKET_rild-debug` →
+    `ANDROID_SOCKET_rild_debug`) bridged by `/system/lib64/libril_sockenv.so`
+    (clean build from `ril_sockenv_clean.c`, md5 `bc60b54a443257e2ac7872f931f86ccb`)
+    and `/system/lib/libvia_sockenv.so` (`via_sockenv.c`, also provides
+    `socket_loopback_client`).
+  - `init.rilproxy.rc` (`ril-proxy`) set `user radio` so `viarild` accepts its
+    socket; `init.mal.rc` restored with `mal-daemon` + `LD_PRELOAD libvia_sockenv.so`
+    so `libmdfx.so` connects `mal-mfi` (`MFI-Conn ... succeeds!!`, `MAL-Daemon:
+    [AT_URC]`). `init.modem.rc` viarild uses `-d /dev/ccci3_tty1`.
+  - `librilmtk.patched.so` (`0x27d1c` → `mov w0,#0`) stops `mtkrild` SIGSEGV on
+    Sony's unknown request `800`.
+  - `mtk-rilproxy.so` crash guards: `patched3` (`0x99b1c` suspend bypass),
+    `patched9` (`0xa41c8 cbz x5,#8` in `parcelToDataUrc` null-fn-ptr guard;
+    md5 `c7d0827826073538f82c45b3f6f93ce3`) was the stable baseline.
+- Diagnostic method that unlocked the analysis: a temporary LD_PRELOAD
+  `__android_log_buf_print` interposer (`/private/tmp/m3x-loop/ril_bt.c` →
+  `libril_bt.so`, added to `ril-proxy` LD_PRELOAD) that captured `_Unwind_Backtrace`
+  on selected log lines. (Note: `dladdr().dli_fbase` for this so equals the
+  `r-xp` mapping start, so the printed `+0xXXXX` is the **file offset**;
+  ELF VA = file offset + `0x29000`.) This located the SIM-status interception
+  exactly: `RpSimController::onPreviewMessage` (VA `0xb6d0c`) calls
+  `RpC2kSimController::onPreviewCheckRequestGetSimStatus()` (VA `0xb6d6c`/`0xb6da4`);
+  when its bit0=1 (CT card, slot 0), `Preview SIM status:(GET_SIM_STATUS, 0, 14, 1, ...)`
+  is logged and the request is intercepted instead of forwarded to GSM RILD.
+  Earlier `dlopen` symbol-interposition diagnostics (`ril_sockenv_dbg.so` hooking
+  `RfxStatusManager::getValue` / `supportCardType`) caused `RpDataController::onInit+664`
+  SIGSEGV on restart and were reverted — prefer log-backtrace interposition.
+- Binary patches layered on `patched9` (all via recovery `dd`/push to p29):
+  - `patched10.so` (md5 `bcdd6f4d3bc5af63766cf81dbd93534f`): `0xb6d70`
+    `tbz w0,#0,0xb6e74` → `b 0xb6e74` (force clear the C2K preview flag).
+    Result: slot 0 `GET_SIM_STATUS` is now forwarded to GSM RILD
+    (`send GSM RILD GET_SIM_STATUS (slot 0)`) and prints `mCurrentGetSimStatusReq`.
+  - `patched11.so` (md5 `ee9b6cbc971c579bf9b32d0e16f32a15`): `0xb7660`
+    `tbnz w0,#0,0xb7674` → `b 0xb772c` (skip C2K RILD `GET_SIM_STATUS`).
+    Previously C2K `viarild` answered `AT+CPIN?` → `+CME ERROR:14`,
+    `getRUIMStatus: ret=6`, and returned `GET_SIM_STATUS error=2` after ~6 s,
+    causing `RpSimController: Response from C2K got error 2 !! (slot 0)` → SIM absent.
+  - `patched12.so` (md5 `0d2fdcbc08c3fb18875a305bb0a7bc1e`, **currently deployed**):
+    `0x105e28` `cbz w20,0x105e7c` → `nop` in `RpRadioController::refreshRadioState`,
+    forcing `RADIO_STATE_ON` (`newCapability: 0, update as RADIO_STATE_ON`) instead
+    of `ENTER_RESTRICT_MODE` → `newCapability: 0 → RADIO_STATE_OFF` which left
+    radioState=0 and `RADIO_POWER` queued (`suggested radio capability is invalid`).
+  - `libril_bt.so` diagnostic was removed from `init.rilproxy.rc` LD_PRELOAD and
+    deleted from p29 after the analysis.
+- Current remaining blocker (why Android still reports `SST: [0] EVENT_ICC_CHANGED:
+  SIM absent`, `mVoiceRegState=1(OUT_OF_SERVICE)`, `gsm.ril.cardtypeset=[]`):
+  - `mtkrild` (A6 RILC) does not implement Sony's private requests (`800`,
+    `138`, `139`, `2502`, `2504`, `2802`, ...). In `librilmtk.so::enqueue`
+    `Invalid request id, id=%d` (`0x27f78`, VA `0x27f84` ref) the RequestInfo is
+    `free()`d and returns without calling `RIL_onRequestComplete`, so `ril-proxy`
+    never gets a response to them. Sony sends `reqId=800` as a `send ResponseAck`
+    for every URC, flooding the socket.
+  - `RILC-MTK` keeps `RIL_CMD_PROXY_1 is busy. total:2 requests pending`; the
+    forwarded `GET_SIM_STATUS` (req 1) never gets a `Send Response to RIL_SOCKET_1`
+    (only URCs 3040/3002 do), so `UiccController` sees `EVENT_RADIO_UNAVAILABLE`
+    / absent and never receives a present `RIL_SimStatus` parcel.
+  - `viarild` (C2K) reads UIM on its local `SIM_CHANNEL` (`/dev/ccci3_tty1`,
+    `getCdmaSocketSlotId: 1`), not the remote-SIM path from MD1 where the CSIM
+    card actually sits; fixing C2K remote SIM (or completing the missing-request
+    responses in `librilmtk.so`) is the next step.
+
+### Baseband — unknown-request response patch + `0x26664` reverse engineering
+(continuation, currently deployed `librilmtk.patched2.so`)
+
+- **Current deployment** (p29 `/system/lib64/librilmtk.so` =
+  `librilmtk.patched2.so`, md5 `52be4dc21af93eac1064ffd28902e25b`;
+  `mtk-rilproxy.so` = `patched12.so`, md5 `0d2fdcbc08c3fb18875a305bb0a7bc1e`):
+  - `0x27d1c` = `mov w0,#1` (original `bl 0x26664` NOP'd to avoid the
+    `isUserLoad` null-pointer crash).
+  - stub1 @ VA `0x389f0` (LOAD0 `p_filesz/p_memsz` extended `0x309f0`→`0x31000`),
+    reached from `0x27f94` (`Invalid request id` branch `mov x0,x20` → `b stub1`):
+    `RIL_onRequestComplete(token=[x20,#8]=pRI, RIL_E_REQUEST_NOT_SUPPORTED=6,
+    NULL, 0)` + `free(pRI)` + `free(Proxy)` + `b 0x27d4c`.
+  - Result: every `Invalid request id, id=800/138/139/...` now immediately
+    produces `RequestComplete, RIL_SOCKET_1` + `Send Response to RIL_SOCKET_1`
+    instead of hanging; `mtkrild` never crashes; all four stacks running.
+- **Reverse-engineering facts** (capstone + pyelftools on `librilmtk.so`):
+  - `0x26664` is a block inside `_Z10isUserLoadv` (VA `0x26578`): it locks
+    `pthread_mutex_t [0x4af48]`, links the Proxy (`x1`) into the
+    `g_proxyArray[w19]` queue (`str x26,[x21]` / `str x26,[x19]`), emits the
+    busy diagnostic log (`0x26810 __android_log_buf_print`), calls
+    `pthread_cond_signal` (`0xfec0`) to wake `proxyLoop`, unlocks, and returns
+    the pending count. `0x27d1c bl 0x26664` is the **only** enqueue/wakeup
+    call in `enqueue`. `0x27e54 mov x23,x20` ensures `x23=Proxy` at `0x27d00`.
+  - `RIL_Token` passed to `RIL_onRequestComplete` is `pRI` = `Proxy+0x8`
+    (verified at `0x27a08 ldr x0,[x19,#8]; bl 0xfb60`).
+  - Because patched2 forces `w0=1`, `0x27d2c add w6,w0,#1` makes the
+    `total:2 requests pending` count in the `0x27d00` busy log a **fake value**;
+    the genuine pending count comes from `enqueueAtciRequest`'s own `0x26664`
+    call at `0x27284`.
+- **Rejected variants** (all reverted to patched2):
+  - `patched3.so`: restore `0x26664` (skip only when `x1=0`) → `mtkrild`
+    SIGSEGV in `0x26810` busy-log `%s` on a stale pointer.
+  - `patched4.so`: replace `0x26664` with a link-only stub (no
+    `pthread_cond_signal`) → no busy logs, but `proxyLoop` never wakes,
+    `RIL_UNSOL_EUSIM_READY` stays pended, cardType=-1.
+  - `patched5.so`: native `0x26664` + NOP `0x26810` → `mtkrild` SIGSEGV at
+    `proxyLoop+380` (`0x274a0 blr x9`, `x9=0`) when a Sony private request
+    reaches the A6 proxyLoop that has no matching handler.
+- **Remaining blocker**: `GET_SIM_STATUS` (req 1) reaches `mtkrild`
+  (`SOCKET RIL_SOCKET_1 REQUEST: GET_SIM_STATUS`) but stalls on
+  `RIL_CMD_PROXY_1 is busy`, no `Send Response` → `UiccController` gets
+  `RADIO_NOT_AVAILABLE` / `EVENT_ICC_CHANGED: SIM absent`,
+  `gsm.ril.cardtypeset=[]`, `gsm.network.type=Unknown,Unknown`. This is despite
+  the lower layer fully reading the CT card:
+  `AT< +ICCID: 89860320940203822052`,
+  `UICC 0 Type identified as 1`, `The card type is USIM,RUIM,CSIM`,
+  `RIL_UNSOL_EUSIM_READY`. `ril-proxy` also occasionally crashes in
+  `librilproxy.so::cacheUrc+72` (`pthread_mutex_lock`) via
+  `parcelToStrings` → `RIL_onUnsolicitedResponse`; `setprop ctl.restart ril-proxy`
+  restores it.
+- **Next step**: intercept **all** Sony private requests at the `enqueue`
+  entry (including those taking the `0x27d84` extended-request-table branch:
+  2502/2512/2802, not just `Invalid request id`) and answer them via stub1
+  without entering proxyLoop, so that `0x26664` only enqueues A6-known
+  requests and `GET_SIM_STATUS` gets a valid `RIL_SimStatus` parcel. Then
+  revisit `viarild` C2K remote-SIM path if C2K registration still fails.
+
+### Baseband — `0x26664` enqueue confirmation and `patched6–16` / `rilproxy.patched13`
+(continuation, currently deployed: `librilmtk.patched2.so` +
+`mtk-rilproxy.patched13.so`)
+
+- **Currently deployed and stable** (0 crashes, all four stacks running):
+  - p25 `boot-k335.img` (SIM1 EINT `[0,8]`)
+  - p29 `/system/lib64/librilmtk.so` = `librilmtk.patched2.so`, md5
+    `52be4dc21af93eac1064ffd28902e25b`
+  - p29 `/system/lib64/mtk-rilproxy.so` = `mtk-rilproxy.patched13.so`, md5
+    `009132193e83cf499673bc0412a5c53f` (based on `patched12.so`
+    `0d2fdcbc08c3fb18875a305bb0a7bc1e`)
+  - `mal-daemon=running`, `ril-daemon-mtk=running`, `ril-proxy=running`,
+    `viarild=running`; `ril.iccid.sim1=89860320940203822052`,
+    `gsm.ril.uicctype=CSIM`, `RpRadioCtrl` stays `RADIO_STATE_ON (10)`
+    (no longer drops back to `1`), no tombstones.
+- **Key reverse-engineering correction**: `0x26664` is **not** a pure
+  diagnostic printer — `0x26688 str xzr,[x1]` clears the new Proxy's `next`
+  pointer, `0x26814 str x26,[x19]` links Proxy (`x1`) into the tail of
+  `g_proxyArray[w19]` (`x0 = &g_proxyArray[w19]`), and `w20` (returned) is the
+  pending count before insertion. Therefore `patched2`'s
+  `0x27d1c = mov w0,#1` **bypasses all real enqueueing** in `enqueue`;
+  `GET_SIM_STATUS` reaches `mtkrild` (`SOCKET RIL_SOCKET_1 REQUEST:
+  GET_SIM_STATUS`) but never enters `proxyLoop`, so no `RIL_SimStatus` parcel
+  is ever produced → `RADIO_NOT_AVAILABLE` / `SIM absent`.
+- **Critical register fact**: at `0x27d1c`, the Proxy pointer is **`x23`**
+  (`0x27cd4 mov x23,x20`), **not `x20`** (`0x27cd8 adrp x20,0x32000`
+  overwrites `x20` with a string-table address). Only on the
+  `Invalid request id` path (`0x27f94` → stub1) does `x20` still equal Proxy.
+- **`mtk-rilproxy.patched13.so`**: `0x112060` `RpCdmaLteModeController::
+  enterRestrictMode` entry `sub sp,sp,#0x60` → `ret` (file offset `0xe9060`).
+  This skips `RfxStatusManager::setValue(RFX_STATUS_KEY_RESTRICT_MODE_STATE=30,
+  1)` and the 2502 request; `radioState` now stays `10` (`RADIO_STATE_ON`)
+  instead of falling back to `1` after `ENTER_RESTRICT_MODE`.
+- **`librilmtk` variants tried this round (all reverted to patched2)**:
+  - `patched6` (`7297bf7c…`, later corrected to `eb6b74f7…`): restore
+    `0x27d1c bl 0x26664`, stub1 tail `b 0x27d4c`; crashed at `0x26688
+    str xzr,[x1]` when `x23=0` on Invalid request id path.
+  - `patched7`: + stub3 `cbz x9` guard at `0x274a0 blr x9`.
+  - `patched8`: + stub5 `cbnz x1` guard at `0x26688`.
+  - `patched9`: + stub6 guard `0x13090 blr x6` / intercept 124,132.
+  - `patched10`: NOP `0x27fbc __stack_chk_fail`.
+  - `patched11` (`eb6b74f7…`): `0x27d1c → b stub2` (`cbz x23,0x27d4c;
+    bl 0x26664; b 0x27d20`), stub1 tail `b 0x27d4c`. `proxyLoop` woke up and
+    standard requests got `RequestComplete` + `Send Response`, but crashed
+    at `0x274a0 blr x9` (`x9=0`, tombstone on request 2512).
+  - `patched12` (`1f1ccd55…`): + stub3 `cbz x9` at `0x274a0`. Crashed `pc=0
+    lr=0` after `onRequest: GET_HARDWARE_CONFIG (124), radioState:0`.
+  - `patched13` (`f5f7da87…`): + stub4 intercept 124/132 at `0x13078`.
+    Still crashed `pc=0 lr=0` after `GET_HARDWARE_CONFIG` completion.
+  - `patched14` / `patched15` (`6a0492a2…` / `71961c01…`): `0x27d1c → b
+    stub5` whitelist (only requests 1..119 enter `proxyLoop`, >119 answered
+    `REQUEST_NOT_SUPPORTED` via `RIL_onRequestComplete`). `patched14` read
+    `[x20,#8]` instead of `[x23,#8]` → SIGSEGV at `0x38a84 fault addr
+    0x657575` ("uue"); `patched15` fixed `x23` → `fault addr 0x10` on null
+    pRI.
+  - `patched16` (`172e41f3…`): stub5 + `cbz x0` / `cbz x1` null guards on
+    pRI / pRequest. Got past stub5 into `proxyLoop`; `SIGNAL_STRENGTH (19)`
+    produced `RequestComplete` + `Send Response`, then crashed `pc=0 lr=0`
+    (`x8=x9=stack canary`, `x28=0x13`) **after** vendor-ril response
+    completion. Same signature as `patched12/13` → the crash is inside A6
+    `mtk-ril.so` / `proxyLoop` response-completion path, triggered only when
+    real enqueueing is enabled; patching `librilmtk.so` alone cannot make
+    this mixed Sony-A10-rilproxy + Flyme-A6-mtkrild stack stable.
+- **Architecture conclusion / next step for baseband**: stop trying to
+  adversarially patch `librilmtk.so` in the Sony `ril-proxy` topology.
+  Replace the HIDL bridge with AOSP standard `rild` +
+  `android.hardware.radio@1.0-service` (buildable via `ci-modules.yml`:
+  `rild libril librilutils`), connected directly to A6 `mtkrild`'s `rild`
+  socket (A6 native `init.modem.rc` `ril-daemon-mtk` creates `rild`/`rild2`),
+  disabling `ril-proxy` and its `vendor.mediatek.hardware.radio@1.1::IRadio`
+  services. Both sides speak standard RIL (req 1 `GET_SIM_STATUS`, etc.) and
+  A6 `mtkrild` already integrates C2K forwarding via `rild-via` → `viarild`,
+  so Sony's private requests (800/138/2502/2512), RESTRICT_MODE, and
+  `rild-vsim2` disappear entirely.
+
+### Lock-screen backlight glow (FIXED in kernel k336, 2026-12-24)
+- User confirmed `"立刻变黑但泛光"` (screen goes black immediately but glows).
+- Android layer is fully OFF: `Display Power: state=OFF`, `mScreenState=OFF`,
+  `mDisplayPolicy=DOZE`, `mWakefulness=Dozing`,
+  `/sys/class/leds/lcd-backlight/brightness=0` (max 255),
+  `[LCM]lcm_power_switch enable = 0`, `mtk-tpd: fb_notify(blank=4)`,
+  `LCD OFF Notify`. PMIC `LDO_vldo28_0_STATUS` 0 (OFF) vs 1 (ON).
+- Root cause in `drivers/misc/mediatek/lcm/ft8716_fhd_vdo_sharp/
+  ft8716_fhd_vdo_sharp.c` `lcm_power_switch(0)`:
+  - `set_gpio_lcd_bias_enp(cmd)` → `lcm_util.set_gpio_lcd_enp_bias(cmd)`
+    (real; DTB `lcd_bias_enp0_gpio` `output-low` / `enp1_gpio` `output-high`,
+    `pins = 00000c00`).
+  - `set_gpio_lcd_bias_enn(cmd)` and `set_gpio_lcd_vddi18(cmd)` are **empty
+    no-op macros** in kernel (`MT6757 LCM_UTIL_FUNCS has no enn_bias/vddi18
+    callbacks; panel rails are DTS/pinctrl driven`), so ENN and 1.8V IO rail
+    are never actively driven off.
+  - `i2c@11007000/i2c_lcd_bias@3e` (`compatible=mediatek,i2c_lcd_bias`)
+    is bound to `tps65132` (`/sys/bus/i2c/devices/0-003e/driver`), but
+    `dmesg | grep -iE "tps65132|lcd_bias|bias"` is empty; `disp_pwm@1100e000`
+    has no `/sys/class/pwm` and `/dev/mem` is absent, so `devmem` cannot
+    touch `DISP_PWM_EN 0x00 / COMMIT 0x08`.
+- **Root cause (confirmed):** the DTS `lcd_bias_enp0/enp1_gpio` states pointed
+  at `GPIO12` (upstream MT6757 reference board), while the M3X/Fly8716 panel
+  rails are on `GPIO17` (ENP), `GPIO18` (ENN) and `GPIO61` (VDDI 1.8V), as in
+  the stock Flyme DTB (`lcd_enp`/`lcd_enn`/`tpvddi` pinctrl-regulators,
+  `pins 0x1100 / 0x1200 / 0x3d00`). Those three GPIOs were only set HIGH by
+  LK and never driven LOW on suspend, so the panel bias rails stayed on after
+  display-off -> black panel but backlight/bias glow. Also the ENN/1.8V
+  callbacks were no-op macros.
+- **Fix (kernel-318 patch, CI run 51486326689, boot-k336.img on p25):**
+  - `arch/arm64/boot/dts/mz6757_66_92_m.dts`: `lcd_bias_enp0/enp1_gpio` pins
+    -> `PINMUX_GPIO17__FUNC_GPIO17`; add `lcd_bias_enn0/enn1_gpio` (GPIO18),
+    `lcd_dvdd1v8_off/on_gpio` (GPIO61) states and extend the `&mtkfb`
+    `pinctrl-names` / `pinctrl-7..10`.
+  - `drivers/misc/mediatek/video/mt6757/videox/disp_dts_gpio.{c,h}`: state
+    names table now `...enp0, enp1, enn0, enn1, dvdd1v8_off, dvdd1v8_on`
+    (replaces the misnamed ENN/ENP pair).
+  - `drivers/misc/mediatek/video/mt6757/dispsys/ddp_dsi.c`: fix
+    `lcd_enp_bias_setting()` (`ENP1`/`ENP0`), add `lcd_enn_bias_setting()`
+    and `lcd_vddi18_setting()`, wire them into `utils->set_gpio_lcd_enp_bias`
+    / `set_gpio_lcd_enn_bias` / `set_gpio_lcd_vddi18`.
+  - `drivers/misc/mediatek/lcm/inc/lcm_drv.h`: add `set_gpio_lcd_enn_bias`
+    and `set_gpio_lcd_vddi18` to `LCM_UTIL_FUNCS`; ft8716 driver macros now
+    call them (no longer no-ops).
+- **Verified on device (boot-k336, md5 `e5d29a9d90b404ffdcfb0a26a1a463ec`):**
+  `mtgpio/pin` bits for pins 17/18/61: screen ON `01111110` (output high),
+  screen OFF (`mWakefulness=Dozing`, `Display Power: state=OFF`,
+  `[LCM]lcm_power_switch enable = 0`) -> `01001110` (output low, DOUT=0).
+  Wake -> `01111110` again, `Display Power: state=ON`, lockscreen renders
+  (screencap OK), no `lookup state` errors in dmesg. Multiple auto
+  screen-off / wake cycles behave the same.
+- Note: DTB binary patches (touch `cap_touch@38`, `camera_sub@36` ->
+  i2c@11015000, `speaker_amp@34` -> i2c@1100f000, rst pins `0x3800`,
+  SIM hot-plug EINT `[0,8]`) were re-applied to the new CI dtb by
+  `/private/tmp/m3x-loop/dtb_fix_reapply.py` (reproduces old `dtb_k335.bin`
+  byte-identically on the pre-k336 dtb, then applied to the k336 dtb).
