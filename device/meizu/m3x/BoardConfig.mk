@@ -114,10 +114,11 @@ BOARD_BLUETOOTH_DOES_NOT_USE_RFKILL := true
 # RIL: build the AOSP rild + libril (HIDL IRadio bridge) so a standard
 # Radio HAL can be served from mtk-ril.so via libm3xrilshim.so (see
 # rilshim/).  mtk-ril.so is the stock Flyme A6 vendor RIL (RIL_InitSocket).
-# ENABLE_VENDOR_RIL_SERVICE=false un-gates hardware/ril/rild; the old stock
+# ENABLE_VENDOR_RIL_SERVICE must be EMPTY (not "false"): hardware/ril/rild
+# is guarded with `ifndef ENABLE_VENDOR_RIL_SERVICE`.  The old stock
 # mtkrild + Sony ril-proxy pair stays in the tree only until this path works.
 BOARD_PROVIDES_LIBRIL := false
-ENABLE_VENDOR_RIL_SERVICE := false
+ENABLE_VENDOR_RIL_SERVICE :=
 
 # SELinux
 BOARD_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/vendor
