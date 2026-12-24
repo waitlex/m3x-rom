@@ -750,3 +750,19 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
   在线且 CPU1 仍反复上下电，已恢复 `enabled=1`。HPS/热插拔不是全部原因。
 - 亮度桥接已改为读 `settings screen_brightness`：22:53 `mBrightness=150`，
   `lcd-backlight=150`，桌面正常。
+
+### 23:10 轮：用户确认"屏幕完全不亮"——锁屏/灭屏后 resume 面板不亮（k336 回归）
+- 系统侧一切正常：`mWakefulness=Awake`、`mScreenState=ON`、`mBrightness=255`、
+  `lcd-backlight=255`；`/sys/devices/virtual/misc/mtgpio/pin` 17/18/61 均为
+  `01111110`（MODE=0,DOUT=1,DIR=1 输出高）；LCM_RST(GPIO158)=`00110110`（输出高）；
+  `/sys/kernel/debug/disp/dump` mmsys valid、dsi0 时钟在线；无 ANR。但用户看屏幕全黑。
+- 时间线对照：22:17:36/22:23:42/22:46:01 三次 suspend（`lcm_power_switch enable=0`），
+  22:18:47/22:23:49/22:46:03 resume（`lcm_power_switch enable=1`，随后
+  `disp_pwm_set_backlight_cmdq level_1024=602`）。k336 在 suspend 里新加了
+  `#define POWER_OFF_SUSPEND` 让 `lcm_suspend()` 调 `lcm_power_switch(0)`
+  （ENN/ENP/VDDI18 拉低 + RST 拉低，整块面板断电）；resume 走 `lcm_power_switch(1)`
+  + `lcm_slpout`(0x11 + 120ms) + `lcm_dispon`(0x29)。现象与"断电后 resume 面板没真正
+  重新点亮"吻合——旧版（k335）不做 power_switch(0)，只有泛光问题没有黑屏问题。
+- 已尝试：fb0 blank 1→0（无日志、无效果，该节点写无效）；brightness 置 255 便于确认背光。
+- 待办（下一版 boot，k337）：修 `lcm_resume` 路径（例如 resume 里直接走完整
+  lcm_init 重初始化序列/调整 reset 时序/或 suspend 仅关背光不切偏压），需要 CI 重编 kernel。
