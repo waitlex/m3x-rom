@@ -734,3 +734,19 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
   “dim” 把 `mBrightness` 压到 10 时面板跟着变暗；屏幕非 ON 仍写 0。已更新
   `device/meizu/m3x/rootdir/etc/m3x_bl_keepalive.sh` 并 push 到设备重启脚本（pid 8909，
   实测 backlight=150）。
+
+### 23:00 轮：用户反馈"还是死机"后的核查
+- adb 心跳（`crashcap/heartbeat.log`，15s 一次）显示：22:00 重启后到 23:00 未再掉线、
+  未复位（uptime 连续增长）。22:46:01 用户电源键灭屏 → 22:46:03 再按亮屏，
+  日志 `screen_toggled 0/1`、`[LCM]lcm_power_switch enable = 0/1`、`mtk-tpd LCD ON/OFF Notify`、
+  `disp_pwm_set_backlight_cmdq level_1024=602`（150/255）均正常；22:47 截屏锁屏正常，
+  `input swipe` 可解锁到 Launcher，`dumpsys window/activity` 响应 40ms，无 ANR。
+- 发现并确认：常驻 60% 单核 CPU 的不是 AOSP init（pid 1），而是 ramdisk `M3XWRAP16`
+  wrapper 留下的子进程 `/init`（pid 226，fd3 -> `/cache/m3x-boot.log`，nanosleep 循环，
+  utime=98/stime=201638），另一个 `/init` 子进程 225 只有 5s CPU。m3x-hb/kmsg/kmst/wd.log
+  均为 0 字节但 mtime 持续刷新（每次 open+truncate）。与 m3x-wd 看门狗机制相关，
+  未动它；下次做 boot 镜像（k337）时应重写 ramdisk wrapper 去掉该空转循环。
+- 试验：`echo 0 > /proc/hps/enabled` 4s 内 init 系 CPU 269→174 ticks/4s，但 CPU 只剩 0-1
+  在线且 CPU1 仍反复上下电，已恢复 `enabled=1`。HPS/热插拔不是全部原因。
+- 亮度桥接已改为读 `settings screen_brightness`：22:53 `mBrightness=150`，
+  `lcd-backlight=150`，桌面正常。
