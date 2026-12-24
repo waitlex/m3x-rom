@@ -682,3 +682,34 @@ signal-present check or a RAT-mode experiment before blaming hardware.
    packaging) were triggered; failure/success to be checked, then the light
    service binary + rc from the `m3x-rebuilt-libs.tar.gz` release asset can be
    pushed directly to `/system/vendor/bin/hw` + `/system/vendor/etc/init`.
+
+### Session round 21:30 on 2026-12-24 — make the backlight workaround survive reboot on the Dec-21 build
+
+The phone is still running `lineage_m3x-userdebug 10 eng.runner.20261221.140600`
+(2026-12-21) — i.e. a build from before `android.hardware.light@2.0-service`
+was added (17de41c, CI run 25/26 not flashed). On that build brightness stays
+0 forever (missing light HAL), so after boot the panel is black and any
+"wake" by power key still shows nothing -> looks like the phone "sleeps to
+death". Confirmed on device: `mWakefulness=Dozing`, `Display Power: state=OFF`,
+`/sys/class/leds/lcd-backlight/brightness=0` while the framework state was
+fine; the 20:12 keepalive script injected by hand was the only reason the
+screen came on during this session.
+
+Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
+
+- `/system/vendor/bin/m3x_bl_keepalive.sh` — same brightness mirror loop as
+  `/data/local/tmp/bl_keepalive.sh` plus a pid lock
+  (`/data/local/tmp/m3x_bl_keepalive.pid`) so a manual start cannot double-run.
+- `/system/vendor/etc/init/init.m3xbl.rc` — `service m3xbl /system/bin/sh
+  /system/vendor/bin/m3x_bl_keepalive.sh` (`class core`, `disabled`) started
+  by `on property:sys.boot_completed=1`. Init parses every
+  `/vendor/etc/init/*.rc` at boot (/vendor -> /system/vendor, SELinux is
+  permissive), so after the next reboot the backlight follows the framework
+  from boot-complete on, without adb.
+- Old `/data/local/tmp/bl_keepalive.sh` loop (pid 2616) killed and replaced by
+  the installed script (pid 14930). Verified: power key -> Dozing/br=0,
+  power key -> Awake/br=33; screencap of lock screen OK (dumpsys display
+  costs ~27 ms so the 1 Hz loop is cheap).
+- Device tree: `rootdir/etc/m3x_bl_keepalive.sh` + `rootdir/etc/init.m3xbl.rc`
+  added to `rootdir/Android.mk` and `PRODUCT_PACKAGES` so future builds carry
+  the workaround too (the real fix remains the light@2.0 service in 17de41c).

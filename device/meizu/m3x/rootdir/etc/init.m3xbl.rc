@@ -1,0 +1,11 @@
+# M3X: temporary backlight bridge (mirrors framework display brightness into
+# /sys/class/leds/lcd-backlight/brightness) until the ROM includes
+# android.hardware.light@2.0-service.  Started after boot completes.
+service m3xbl /system/bin/sh /system/vendor/bin/m3x_bl_keepalive.sh
+    class core
+    user root
+    group root system
+    disabled
+
+on property:sys.boot_completed=1
+    start m3xbl
