@@ -1,0 +1,13 @@
+# M3X LineageOS 17.1: AOSP rild + libm3xrilshim.so (loads stock Flyme A6 mtk-ril.so)
+service rild /system/vendor/bin/hw/rild -l /system/vendor/lib64/libm3xrilshim.so -- -d /dev/ttyC0
+    class core
+    user root
+    group root radio cache inet misc audio log readproc wakelock system
+    capabilities BLOCK_SUSPEND NET_ADMIN NET_RAW
+    disabled
+
+on property:sys.boot_completed=1
+    start rild
+
+on property:init.svc.rild=stopped
+    start rild

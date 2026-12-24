@@ -217,7 +217,13 @@ jobs:
           done
           # Light HIDL service (android.hardware.light@2.0-service) -> /vendor/bin/hw + /vendor/etc/init
           for f in vendor/bin/hw/android.hardware.light@2.0-service \
-                   vendor/etc/init/android.hardware.light@2.0-service.rc; do
+                   vendor/etc/init/android.hardware.light@2.0-service.rc \
+                   vendor/bin/hw/rild \
+                   vendor/lib64/libm3xrilshim.so \
+                   vendor/etc/init/init.m3xrild.rc \
+                   vendor/etc/init/init.rilproxy.rc \
+                   vendor/etc/init/init.mal.rc \
+                   vendor/bin/hw/android.hardware.graphics.composer@2.1-service; do
             if [ -f "$SYS/$f" ]; then
               mkdir -p "$RUNNER_TEMP/libs/$(dirname "$f")"
               cp -v "$SYS/$f" "$RUNNER_TEMP/libs/$f"

@@ -47,7 +47,18 @@ $(call inherit-product, frameworks/native/build/phone-xhdpi-2048-dalvik-heap.mk)
 # ------------------------------------------------------------------------------
 PRODUCT_PACKAGES += \
     fstab.mt6757 \
-    init.m3x.rc
+    init.m3x.rc \
+    init.m3xrild.rc \
+    init.rilproxy.rc \
+    init.mal.rc
+
+# ------------------------------------------------------------------------------
+# Radio: AOSP rild + libm3xrilshim.so (loads stock Flyme A6 mtk-ril.so)
+# These used to be pushed to the device by hand; package them so a reflash
+# does not drop the whole radio stack again.
+# ------------------------------------------------------------------------------
+PRODUCT_PACKAGES += \
+    libm3xrilshim
 
 # ------------------------------------------------------------------------------
 # Lights (AOSP light@2.0 HIDL wrapper around the MTK legacy lights.mt6757.so blob)

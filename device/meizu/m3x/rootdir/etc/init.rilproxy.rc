@@ -1,0 +1,5 @@
+# M3X LineageOS 17.1: all RIL services are provided by init.m3xrild.rc
+# (AOSP rild + libm3xrilshim.so + stock Flyme A6 mtk-ril.so).
+# Old Sony ril-proxy / mtkrild definitions removed: gsm0710muxd sends
+# "start ril-daemon-mtk" through init after setting up the mux, which would
+# start mtkrild alongside our rild and fight over the modem AT channels.

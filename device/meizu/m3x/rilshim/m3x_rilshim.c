@@ -805,17 +805,15 @@ int at_send_command_singleline(const char* command, const char* responsePrefix,
     if (real == NULL && s_vendor_handle != NULL) {
         real = (fn_t)dlsym(s_vendor_handle, "at_send_command_singleline");
     }
-    {
-        int ovr = 0;
-        if (s_at_override_pending == 0) m3x_take_at_override();
-        if (s_at_override_pending && command != NULL && strcmp(command, "AT+ECSQ") == 0) {
-            command = s_at_override;
-            responsePrefix = "+";
-            s_at_override_pending = 0;
-            ovr = 1;
-            ALOGI("M3XRIL: ATOVR issuing cmd=\"%.120s\"", command);
-        }
-        (void)ovr;
+    static int s_ovr_this_call = 0;
+    s_ovr_this_call = 0;
+    if (s_at_override_pending == 0) m3x_take_at_override();
+    if (s_at_override_pending && command != NULL && strcmp(command, "AT+ECSQ") == 0) {
+        command = s_at_override;
+        responsePrefix = "+";
+        s_at_override_pending = 0;
+        s_ovr_this_call = 1;
+        ALOGI("M3XRIL: ATOVR issuing cmd=\"%.120s\"", command);
     }
     int ret = real ? real(command, responsePrefix, pp_outResponse, channelCtx) : -99;
     s_last_at_ns = m3x_now_ns();
@@ -841,6 +839,7 @@ int at_send_command_singleline(const char* command, const char* responsePrefix,
             size_t n = strlen(keep[i]);
             if (strncmp(command, keep[i], n) == 0 && (command[n] == 0 || command[n] == '=')) { want = 1; break; }
         }
+        if (s_ovr_this_call) want = 1;
         if (want || strstr(command, "=?") != NULL || strncmp(command, "AT+EL", 5) == 0 ||
             strncmp(command, "AT+EM", 5) == 0 || strncmp(command, "AT+EO", 5) == 0 ||
             strncmp(command, "AT+W", 4) == 0 || strncmp(command, "AT+Q", 4) == 0 ||
