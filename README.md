@@ -572,3 +572,61 @@ Goal: make the China Telecom (CSIM) card register on the network. Progress so fa
   `device` + `sys.boot_completed=1`, tries `mount -o rw,remount /system`,
   pushes the new shim (md5 verify), clears logcat, kills com.android.phone,
   and saves logcat + 3x debuggerd stacks + props to `bootcap2/`.
+
+### Session round 19:20–19:45 on 2026-12-24 — bridge works end to end, modem "searching" but no signal
+
+Resolved this round (all in `device/meizu/m3x/rilshim/m3x_rilshim.c`,
+deployed to `/system/vendor/lib64/libm3xrilshim.so`):
+
+1. **GET_SIM_STATUS (req 1)** — vendor returns the flat `RIL_CardStatus_v6`
+   (408 B) but fills unused `gsm_id/cdma_id/ims_id` with 8 (MAX_NUM_APPS)
+   instead of -1; AOSP Q `radio::getIccCardStatusResponse` (libril.so 0x2cfa0)
+   rejects that as INVALID_RESPONSE (error 66). Shim copies the 408 B blob and
+   clamps any index `>= num_applications` (or `< -1`) to -1. Result:
+   `gsm.sim.state=READY`, `gsm.sim.operator.numeric=46011`.
+2. **Unsolicited responses** — mtk-ril reports URCs through
+   `RIL_onUnsolicitedResponseSocket` of its DT_NEEDED librilmtk.so, which never
+   reach AOSP rild. GOT patch of that symbol to `shim_onUnsolSocket`, which
+   forwards to `s_aosp_env->OnUnsolicitedResponse`. Framework now gets
+   `UNSOL_RESPONSE_SIM_STATUS_CHANGED` etc.
+3. **VOICE_REGISTRATION_STATE (req 20)** — vendor returns 14 strings (112 B);
+   Q `radio::getVoiceRegistrationStateResponse` (0x2ff90) demands 15*8=120 and
+   reads up to `response[14]` (NULL-safe). Shim pads with a trailing NULL.
+4. **OPERATOR (req 22)** — vendor's `+EOPS:` path returns a single numeric
+   string (8 B); Q `radio::getOperatorResponse` (0x30498) demands 3 pointers
+   (24 B). Shim wraps it as `{"", "", numeric}`.
+   After 3+4: RILJ parses `VOICE_REGISTRATION_STATE {.regState =
+   NOT_REG_MT_SEARCHING_OP, .rat = 0, ...}` and `OPERATOR {, , 000000}` with no
+   more error 66.
+5. **The modem was being left powered OFF** — the vendor channel-init thread
+   (`initRILChannels`) keeps running after `getRadioState()` already reads 0
+   and its sequence ends with `AT+EFUN=0` (confirmed via new `at_send_command`
+   GOT hook logging `M3XRIL: AT0 cmd=...`). If RIL_Init returned when state != 1
+   (after ~200 ms), the framework's `RADIO_POWER(on)` did `EFUN=0 -> EFUN=1`
+   first and the init thread's trailing `EFUN=0` then left the modem at
+   `+CFUN: 4` while the RIL state was 10. RIL_Init now additionally waits until
+   no AT command has been issued for 600 ms (min 800 ms, cap 25 s). After this
+   the sequence ends with `EFUN=1` and stays there (verified: no later EFUN=0).
+6. **AT shell / diag plumbing** — `/data/local/tmp/m3x_at` is now a one-shot
+   *override*: the next `AT+ECSQ` singleline query is replaced by the file's
+   content and its response lines are logged (`ATOVR` / `ATRSP`). The old
+   watcher thread that called `at_send_command_singleline` directly was
+   disabled: (a) from a foreign thread it just returns -5, (b) passing a NULL
+   `responsePrefix` crashed mtk-ril in `AT_DUMP` (`strStartsWith(NULL)` at
+   mtk-ril 0x5bc38, repeated rild SIGSEGV loop) because `ctx->prefix` is
+   dereferenced unconditionally on one branch, (c) `unlink` of the trigger file
+   failed once so the loop re-ran forever. All three fixed/removed.
+7. `AT1` hook now dumps response lines for CREG/CGREG/COPS/EOPS/ECSQ/CPIN/CFUN
+   etc. (`M3XRIL: ATRSP ... line="..."`).
+
+Runtime state at end of round: rild stable; radio state 10; modem `+CFUN: 1`;
+`+CREG: 3,2,"FFFF","0FFFFFFF",0,0,0`, `+CGREG: 3,2,...`, `+COPS: 0`,
+`+EOPS: 0,2,"",0` (i.e. **searching, not registered**); `+ECSQ: 255,255,...`
+(RSSI unknown) on every poll; `AT+COPS=?` scan (sent via the override) took
+~77 s and returned **no** `+COPS: (...)` PLMN list at all. So the SIM is read,
+the modem is powered and searching, but it sees no cells. Open leads:
+preferred network mode was never sent by the framework (`SET_PREFERRED_NETWORK_TYPE`
+count 0 in RILJ; `settings preferred_network_mode=0,0`, changed to `10,0` but
+not pushed to modem; `AT+ERAT=14,0` is what the init thread sends), and the RF
+side (cal/NVRAM band config looks present under /data/nvram/md/NVRAM) — needs a
+signal-present check or a RAT-mode experiment before blaming hardware.

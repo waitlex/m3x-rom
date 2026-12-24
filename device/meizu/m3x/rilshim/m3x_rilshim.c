@@ -28,11 +28,15 @@
  * Deliberately does NOT export RIL_SAP_Init: rild then skips the SAP socket.
  */
 #include <dlfcn.h>
+#include <elf.h>
+#include <errno.h>
 #include <fcntl.h>
+#include <link.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
 #include <stddef.h>
@@ -109,6 +113,108 @@ int pthread_cond_timedwait(pthread_cond_t* cond, pthread_mutex_t* mutex,
     return real(cond, mutex, abstime);
 }
 
+/*
+ * GOT patching.
+ *
+ * mtk-ril.so links libmal.so directly (DT_NEEDED), so its PLT lookup for
+ * mal_nw_set_data_state() finds libmal's definition inside mtk-ril's own
+ * local group before it ever looks at the global scope where this shim
+ * lives.  That is why the plain mal_nw_set_data_state() stub below was never
+ * called and rild's main thread still ended up in
+ * requestRadioPower -> combineAttachAndFollowOn -> mal_nw_set_data_state ->
+ * mdfx_conn_send_recv (waiting forever for a MAL reply that the A6 daemon
+ * never sends), blocking the whole IRadio service.
+ *
+ * Fix: after dlopen(mtk-ril.so) walk its PT_DYNAMIC / .rela.plt, find the
+ * JUMP_SLOT relocations by symbol name and overwrite the GOT entry so the
+ * PLT call lands in our function instead.
+ */
+static uintptr_t m3x_dyn_ptr(uintptr_t base, uintptr_t v) {
+    return v < base ? base + v : v;
+}
+
+struct m3x_got_patch {
+    const char* obj;   /* substring of dlpi_name */
+    const char* sym;
+    void* fn;
+    int patched;
+};
+
+static int m3x_got_patch_cb(struct dl_phdr_info* info, size_t sz, void* data) {
+    (void)sz;
+    struct m3x_got_patch* p = (struct m3x_got_patch*)data;
+    if (info->dlpi_name == NULL || strstr(info->dlpi_name, p->obj) == NULL) {
+        return 0;
+    }
+    uintptr_t base = (uintptr_t)info->dlpi_addr;
+    const Elf64_Dyn* dyn = NULL;
+    for (int i = 0; i < info->dlpi_phnum; i++) {
+        if (info->dlpi_phdr[i].p_type == PT_DYNAMIC) {
+            dyn = (const Elf64_Dyn*)(base + info->dlpi_phdr[i].p_vaddr);
+            break;
+        }
+    }
+    if (dyn == NULL) {
+        return 0;
+    }
+    uintptr_t symtab = 0, strtab = 0, jmprel = 0;
+    size_t pltrelsz = 0, syment = sizeof(Elf64_Sym);
+    for (const Elf64_Dyn* d = dyn; d->d_tag != DT_NULL; d++) {
+        switch (d->d_tag) {
+            case DT_SYMTAB: symtab = (uintptr_t)d->d_un.d_ptr; break;
+            case DT_STRTAB: strtab = (uintptr_t)d->d_un.d_ptr; break;
+            case DT_JMPREL: jmprel = (uintptr_t)d->d_un.d_ptr; break;
+            case DT_PLTRELSZ: pltrelsz = (size_t)d->d_un.d_val; break;
+            case DT_SYMENT: syment = (size_t)d->d_un.d_val; break;
+            default: break;
+        }
+    }
+    if (!symtab || !strtab || !jmprel || !pltrelsz) {
+        return 0;
+    }
+    symtab = m3x_dyn_ptr(base, symtab);
+    strtab = m3x_dyn_ptr(base, strtab);
+    jmprel = m3x_dyn_ptr(base, jmprel);
+    const Elf64_Sym* syms = (const Elf64_Sym*)symtab;
+    const char* strs = (const char*)strtab;
+    const Elf64_Rela* relas = (const Elf64_Rela*)jmprel;
+    size_t n = pltrelsz / sizeof(Elf64_Rela);
+    long pagesz = sysconf(_SC_PAGESIZE);
+    for (size_t i = 0; i < n; i++) {
+        unsigned type = ELF64_R_TYPE(relas[i].r_info);
+        if (type != R_AARCH64_JUMP_SLOT) {
+            continue;
+        }
+        unsigned sidx = ELF64_R_SYM(relas[i].r_info);
+        const char* name = strs + syms[sidx].st_name;
+        if (strcmp(name, p->sym) != 0) {
+            continue;
+        }
+        void** slot = (void**)(base + relas[i].r_offset);
+        uintptr_t pg = ((uintptr_t)slot) & ~((uintptr_t)pagesz - 1);
+        if (mprotect((void*)pg, (size_t)pagesz, PROT_READ | PROT_WRITE) == 0) {
+            void* old = *slot;
+            *slot = p->fn;
+            __builtin___clear_cache((char*)slot, (char*)slot + sizeof(void*));
+            mprotect((void*)pg, (size_t)pagesz, PROT_READ);
+            ALOGI("M3XRIL: GOT patch %s@%p: %p -> %p", p->sym, (void*)slot, old, p->fn);
+            p->patched = 1;
+        } else {
+            ALOGE("M3XRIL: GOT patch mprotect failed for %s: %s", p->sym, strerror(errno));
+        }
+        break;
+    }
+    return 1; /* stop iterating */
+}
+
+static void m3x_patch_got(const char* obj, const char* sym, void* fn) {
+    struct m3x_got_patch p = { obj, sym, fn, 0 };
+    dl_iterate_phdr(m3x_got_patch_cb, &p);
+    if (!p.patched) {
+        ALOGE("M3XRIL: GOT patch failed: %s not found in %s", sym, obj);
+    }
+}
+
 const struct RIL_RadioFunctions* RIL_Init(const struct RIL_Env* env, int argc, char** argv);
 
 /* AOSP Q layout (hardware/ril/include/telephony/ril.h) */
@@ -134,6 +240,10 @@ struct mtk_ril_env {
     int (*QueryMyChannelId)(void* t);
     int (*QueryMyProxyIdByThread)(void);
 };
+
+int mal_nw_set_data_state(int state);
+int at_send_command_singleline(const char* command, const char* responsePrefix,
+                               void** pp_outResponse, void* channelCtx);
 
 static const struct aosp_ril_env* s_aosp_env = NULL;
 
@@ -257,9 +367,21 @@ static void* m3x_ctx_monitor(void* arg) {
     struct m3x_ctx_snap last[4];
     memset(last, 0, sizeof(last));
     unsigned long last_change[4] = {0, 0, 0, 0};
+    typedef int (*get_rs_fn)(int);
+    get_rs_fn getRs = (get_rs_fn)dlsym(s_vendor_handle, "getRadioState");
+    unsigned long lastPoll = 0;
+    int lastRs = -100;
     for (;;) {
         usleep(100 * 1000);
         unsigned long now = m3x_mono_ms();
+        if (getRs != NULL && now - lastPoll >= 2000UL) {
+            lastPoll = now;
+            int rs = getRs(0);
+            if (rs != lastRs) {
+                ALOGI("M3XRIL: POLL radioState=%d", rs);
+                lastRs = rs;
+            }
+        }
         for (int proxy = 0; proxy <= 3; proxy++) {
             void* ctx = get_ctx(proxy);
             if (ctx == NULL) {
@@ -292,18 +414,183 @@ static void* m3x_ctx_monitor(void* arg) {
     return NULL;
 }
 
+/* token -> request id, so onRequestComplete can tell which response it got */
+static struct { void* tok; int req; } s_tokmap[64];
+static pthread_mutex_t s_tokmu = PTHREAD_MUTEX_INITIALIZER;
+
+static void m3x_tok_set(void* t, int req) {
+    pthread_mutex_lock(&s_tokmu);
+    int slot = -1;
+    for (int i = 0; i < 64; i++) {
+        if (s_tokmap[i].tok == t) { slot = i; break; }
+        if (s_tokmap[i].tok == NULL && slot < 0) slot = i;
+    }
+    if (slot >= 0) { s_tokmap[slot].tok = t; s_tokmap[slot].req = req; }
+    pthread_mutex_unlock(&s_tokmu);
+}
+
+static int m3x_tok_get(void* t) {
+    int req = -1;
+    pthread_mutex_lock(&s_tokmu);
+    for (int i = 0; i < 64; i++) {
+        if (s_tokmap[i].tok == t) { req = s_tokmap[i].req; s_tokmap[i].tok = NULL; break; }
+    }
+    pthread_mutex_unlock(&s_tokmu);
+    return req;
+}
+
 static void shim_onRequestComplete(void* t, int e, void* response, size_t responselen) {
-    ALOGI("RILSHIM: onRequestComplete t=%p e=%d len=%zu", t, e, responselen);
+    int req = m3x_tok_get(t);
+    ALOGI("RILSHIM: onRequestComplete t=%p req=%d e=%d len=%zu", t, req, e, responselen);
+    /* dump GET_SIM_STATUS payload: response is the vendor's Parcel (A6 layout:
+     * mData at +0, mDataSize at +8, mDataPos at +0x18). */
+    if (req == 1 && e == 0 && response != NULL && responselen <= 512) {
+        static int simdump = 0;
+        if (simdump < 2) {
+            simdump++;
+            const uint8_t* o = (const uint8_t*)response;
+            static const char hx[] = "0123456789abcdef";
+            for (size_t off = 0; off < responselen; off += 64) {
+                char h[129];
+                size_t n = responselen - off < 64 ? responselen - off : 64;
+                for (size_t i = 0; i < n; i++) {
+                    h[2 * i] = hx[(o[off + i] >> 4) & 0xf];
+                    h[2 * i + 1] = hx[o[off + i] & 0xf];
+                }
+                h[2 * n] = 0;
+                ALOGI("M3XRIL: SIMSTAT[%zu]=%s", off, h);
+            }
+        }
+    }
+    if (0 && req == 1 && e == 0 && response != NULL && responselen > 0 && responselen <= 2048) {
+        uint8_t* d = *(uint8_t**)response;
+        size_t sz = *(size_t*)((uint8_t*)response + 8);
+        if (d != NULL && sz >= responselen && sz <= 4096) {
+            char hex[3 * 256 + 1];
+            char asc[257];
+            size_t n = responselen < 256 ? responselen : 256;
+            for (size_t i = 0; i < n; i++) {
+                snprintf(hex + 3 * i, 4, "%02x ", d[i]);
+                asc[i] = (d[i] >= 32 && d[i] < 127) ? (char)d[i] : '.';
+            }
+            asc[n] = 0;
+            ALOGI("M3XRIL: SIMSTAT len=%zu data=%s", responselen, hex);
+            ALOGI("M3XRIL: SIMSTAT asc=%s", asc);
+        } else {
+            ALOGI("M3XRIL: SIMSTAT parcel layout unexpected d=%p sz=%zu", d, sz);
+        }
+    }
+    /*
+     * RIL_REQUEST_GET_SIM_STATUS: vendor returns a flat RIL_CardStatus_v6
+     * (408 bytes): card_state, universal_pin_state, gsm/cdma/ims app indexes,
+     * num_applications, applications[8].  MTK's A6 mtk-ril fills the unused
+     * cdma/ims app indexes with 8 (MAX_NUM_APPS) instead of -1; AOSP Q's
+     * radio::getIccCardStatusResponse rejects any index >= num_applications
+     * ("Invalid response" -> framework INVALID_RESPONSE, UiccController
+     * "No UICC").  Normalise those indexes to -1.
+     */
+    uint8_t simfix[416] __attribute__((aligned(16)));
+    void* resp = response;
+    if (req == 1 && e == 0 && response != NULL && responselen == 408) {
+        memcpy(simfix, response, 408);
+        int32_t* f = (int32_t*)simfix;
+        int32_t num = f[5];
+        if (num < 0 || num > 8) num = 0;
+        for (int k = 2; k <= 4; k++) {
+            if (f[k] >= num || f[k] < -1) {
+                ALOGI("M3XRIL: SIMSTAT index[%d]=%d -> -1 (num=%d)", k, f[k], num);
+                f[k] = -1;
+            }
+        }
+        f[5] = num;
+        resp = simfix;
+        ALOGI("M3XRIL: SIMSTAT card_state=%d upin=%d idx=%d/%d/%d num=%d "
+              "app0 type=%d state=%d perso=%d pin1rep=%d pin1=%d pin2=%d",
+              f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[14], f[15], f[16]);
+    }
+    if ((req == 20 || req == 21 || req == 22 || req == 19) && e == 0 && response != NULL &&
+        responselen > 0 && responselen <= 128) {
+        static int dumpcnt[32];
+        int di = req < 32 ? req : 31;
+        if (dumpcnt[di] < 2) {
+            dumpcnt[di]++;
+            char** arr = (char**)response;
+            int nptr = (int)(responselen / 8);
+            if (nptr > 16) nptr = 16;
+            for (int i = 0; i < nptr; i++) {
+                unsigned long pv = (unsigned long)arr[i];
+                if (pv > 0x1000UL && pv < 0x800000000000UL) {
+                    char buf[33];
+                    int k = 0;
+                    for (; k < 32; k++) { char c = arr[i][k]; if (!c) break; buf[k] = (c >= 32 && c < 127) ? c : '?'; }
+                    buf[k] = 0;
+                    ALOGI("M3XRIL: RESP%d[%d]=%p \"%s\"", req, i, (void*)pv, buf);
+                } else {
+                    ALOGI("M3XRIL: RESP%d[%d]=0x%lx", req, i, pv);
+                }
+            }
+        }
+    }
+    /*
+     * AOSP Q response shape fixes:
+     *  - VOICE_REGISTRATION_STATE (req 20): A6 mtk-ril returns 14 strings (112
+     *    bytes); Q's radio::getVoiceRegistrationStateResponse demands
+     *    responselen == 15*8 (120) and reads up to response[14] (NULL-safe).
+     *    Pad the array with a trailing NULL.
+     *  - OPERATOR (req 22): mtk-ril's short path returns a single numeric
+     *    string (8 bytes) for "+EOPS:" results; Q's getOperatorResponse
+     *    demands 3 pointers {alphaLong, alphaShort, numeric} (24 bytes).
+     *    Wrap the numeric into {"", "", numeric}.
+     */
+    static char* const s_empty = "";
+    char* regfix[16] __attribute__((aligned(16)));
+    char* opfix[4] __attribute__((aligned(16)));
+    if (req == 20 && e == 0 && response != NULL && responselen == 112) {
+        char** in = (char**)response;
+        for (int i = 0; i < 14; i++) regfix[i] = in[i];
+        regfix[14] = NULL;
+        regfix[15] = NULL;
+        resp = regfix;
+        responselen = 120;
+        ALOGI("M3XRIL: REGFIX padded voice reg state 14->15 entries");
+    } else if (req == 22 && e == 0 && response != NULL && responselen == 8) {
+        char** in = (char**)response;
+        opfix[0] = (char*)s_empty;
+        opfix[1] = (char*)s_empty;
+        opfix[2] = in[0];
+        resp = opfix;
+        responselen = 24;
+        ALOGI("M3XRIL: OPFIX wrapped single operator string");
+    }
     if (s_aosp_env != NULL && s_aosp_env->OnRequestComplete != NULL) {
-        s_aosp_env->OnRequestComplete(t, e, response, responselen);
+        s_aosp_env->OnRequestComplete(t, e, resp, responselen);
     }
 }
 
+static int s_unsolCnt = 0;
+
 static void shim_onUnsolicitedResponse(int unsolResponse, const void* data, size_t datalen) {
-    ALOGI("RILSHIM: onUnsolicitedResponse id=%d len=%zu", unsolResponse, datalen);
+    if (s_unsolCnt < 300) {
+        s_unsolCnt++;
+        ALOGI("RILSHIM: onUnsolicitedResponse id=%d len=%zu", unsolResponse, datalen);
+    }
     if (s_aosp_env != NULL && s_aosp_env->OnUnsolicitedResponse != NULL) {
         s_aosp_env->OnUnsolicitedResponse(unsolResponse, data, datalen);
     }
+}
+
+/*
+ * mtk-ril.so imports RIL_onUnsolicitedResponseSocket from librilmtk.so (in its
+ * own DT_NEEDED group) and hands URCs to MTK's socket-based transport, which
+ * has no reader in the AOSP rild setup - so the framework never saw a single
+ * unsolicited response (no radio-state / reg-state / signal-strength /
+ * in-service notifications).  GOT-patch that import so URCs go straight to
+ * AOSP rild's OnUnsolicitedResponse instead.
+ */
+static int shim_onUnsolSocket(int unsolResponse, const void* data, size_t datalen, int socketId) {
+    (void)socketId;
+    shim_onUnsolicitedResponse(unsolResponse, data, datalen);
+    return 0;
 }
 
 static void shim_requestTimedCallback(void (*callback)(void*), void* param,
@@ -361,6 +648,7 @@ static void m3x_onRequest(int request, void* data, size_t datalen, void* t) {
     if (request != 14 /* SIM_IO, noisy */) {
         ALOGI("M3XRIL: onRequest id=%d datalen=%zu token=%p", request, datalen, t);
     }
+    m3x_tok_set(t, request);
     m3x_rebind_at_channel_owner();
     if (s_vendor_funcs != NULL && s_vendor_funcs->onRequest != NULL) {
         s_vendor_funcs->onRequest(request, data, datalen, t);
@@ -411,6 +699,99 @@ int mal_nw_set_data_state(int state) {
     return 0;
 }
 
+static volatile long long s_last_at_ns = 0;
+/* one-shot AT command override (triggered by /data/local/tmp/m3x_at): the next
+ * AT+ECSQ singleline query is replaced by this command (executed on the
+ * vendor's own channel thread, with a non-NULL prefix). */
+static char s_at_override[192];
+static int s_at_override_pending = 0;
+static void m3x_take_at_override(void) {
+    int fd = open("/data/local/tmp/m3x_at", O_RDONLY);
+    if (fd < 0) return;
+    char b[192];
+    ssize_t n = read(fd, b, sizeof(b) - 1);
+    close(fd);
+    int tfd = open("/data/local/tmp/m3x_at", O_WRONLY | O_TRUNC);
+    if (tfd >= 0) close(tfd);
+    unlink("/data/local/tmp/m3x_at");
+    if (n <= 0) return;
+    b[n] = 0;
+    while (n > 0 && (b[n-1] == '\n' || b[n-1] == '\r' || b[n-1] == ' ')) b[--n] = 0;
+    if (n == 0) return;
+    strncpy(s_at_override, b, sizeof(s_at_override) - 1);
+    s_at_override[sizeof(s_at_override) - 1] = 0;
+    s_at_override_pending = 1;
+    ALOGI("M3XRIL: ATOVR queued cmd=\"%.120s\"", s_at_override);
+}
+static long long m3x_now_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
+
+static void* s_last_at_ctx = NULL;
+static int (*s_real_at1)(const char*, const char*, void**, void*) = NULL;
+
+/* Dump an mtk-ril ATResponse (success@0, p_intermediate@0x10; ATLine: next@0, line@8). */
+static void m3x_dump_atrsp(const char* command, void* r) {
+    if (r == NULL) {
+        ALOGI("M3XRIL: ATRSP cmd=\"%.32s\" rsp=NULL", command ? command : "(null)");
+        return;
+    }
+    int ok = *(int*)r;
+    void* it = *(void**)((char*)r + 0x10);
+    ALOGI("M3XRIL: ATRSP cmd=\"%.32s\" success=%d it=%p", command ? command : "(null)", ok, it);
+    for (int k = 0; it != NULL && k < 12; k++) {
+        char* s = *(char**)((char*)it + 8);
+        if (s != NULL) ALOGI("M3XRIL: ATRSP   line=\"%.120s\"", s);
+        else ALOGI("M3XRIL: ATRSP   line=NULL");
+        it = *(void**)it;
+    }
+}
+
+/*
+ * Diagnostic AT shell: `echo 'AT+COPS?' > /data/local/tmp/m3x_at` makes the
+ * shim issue that command on the main AT channel and log the response lines
+ * (file is consumed).  Uses the channel ctx captured from mtk-ril's own calls.
+ */
+static void* m3x_at_shell(void* arg) {
+    (void)arg;
+    for (;;) {
+        usleep(400 * 1000);
+        int fd = open("/data/local/tmp/m3x_at", O_RDONLY);
+        if (fd < 0) continue;
+        char cmd[256];
+        ssize_t n = read(fd, cmd, sizeof(cmd) - 1);
+        close(fd);
+        /* consume the file: truncate first (unlink has been seen to fail) */
+        int tfd = open("/data/local/tmp/m3x_at", O_WRONLY | O_TRUNC);
+        if (tfd >= 0) close(tfd);
+        unlink("/data/local/tmp/m3x_at");
+        if (n <= 0) continue;
+        cmd[n] = 0;
+        while (n > 0 && (cmd[n - 1] == '\n' || cmd[n - 1] == '\r' || cmd[n - 1] == ' ')) cmd[--n] = 0;
+        if (n == 0) continue;
+        void* ctx = s_last_at_ctx;
+        if (ctx == NULL || s_real_at1 == NULL) {
+            ALOGI("M3XRIL: ATSH no ctx/real yet (ctx=%p real=%p)", ctx, (void*)s_real_at1);
+            continue;
+        }
+        void* resp = NULL;
+        /* NOTE: responsePrefix must not be NULL - mtk-ril's AT_DUMP dereferences
+         * ctx->prefix unconditionally on some branches (strStartsWith(NULL)). */
+        int ret = s_real_at1(cmd, "+", &resp, ctx);
+        ALOGI("M3XRIL: ATSH cmd=\"%.120s\" -> %d", cmd, ret);
+        m3x_dump_atrsp(cmd, resp);
+        /* best effort: let mtk-ril free it through its own at_response_free */
+        if (resp != NULL) {
+            typedef void (*free_fn)(void*);
+            free_fn ff = (free_fn)dlsym(s_vendor_handle, "at_response_free");
+            if (ff != NULL) ff(resp);
+        }
+    }
+    return NULL;
+}
+
 /*
  * Diagnostic interposition: log every single-line AT command issued by
  * mtk-ril and its return code.  mtk-ril.so is dlopen'd RTLD_LOCAL while this
@@ -424,12 +805,67 @@ int at_send_command_singleline(const char* command, const char* responsePrefix,
     if (real == NULL && s_vendor_handle != NULL) {
         real = (fn_t)dlsym(s_vendor_handle, "at_send_command_singleline");
     }
+    {
+        int ovr = 0;
+        if (s_at_override_pending == 0) m3x_take_at_override();
+        if (s_at_override_pending && command != NULL && strcmp(command, "AT+ECSQ") == 0) {
+            command = s_at_override;
+            responsePrefix = "+";
+            s_at_override_pending = 0;
+            ovr = 1;
+            ALOGI("M3XRIL: ATOVR issuing cmd=\"%.120s\"", command);
+        }
+        (void)ovr;
+    }
     int ret = real ? real(command, responsePrefix, pp_outResponse, channelCtx) : -99;
+    s_last_at_ns = m3x_now_ns();
     ALOGI("M3XRIL: AT1 cmd=\"%.48s\" prefix=\"%.24s\" ctx=%p -> %d",
           command ? command : "(null)", responsePrefix ? responsePrefix : "(null)",
           channelCtx, ret);
     shimlog("AT1 cmd=\"%.48s\" ctx=%p real=%p ret=%d\n",
             command ? command : "(null)", channelCtx, (void*)real, ret);
+    s_last_at_ctx = channelCtx;
+    s_real_at1 = real;
+    /*
+     * Diagnostic: dump the intermediate response lines ("+CREG: ...") for the
+     * network/SIM status queries so the modem's real view is visible.
+     */
+    if (ret == 0 && pp_outResponse != NULL && command != NULL) {
+        static const char* const keep[] = {
+            "AT+CREG?", "AT+CGREG?", "AT+CEREG?", "AT+COPS?", "AT+EOPS?",
+            "AT+ECSQ", "AT+CPIN?", "AT+CSQ", "AT+EPSQ", "AT+CREG", "AT+CGDCONT?",
+            "AT+CGACT?", "AT+CFUN?", "AT+EREG?", "AT+ESIMAPP", "AT+CIREG?",
+        };
+        int want = 0;
+        for (size_t i = 0; i < sizeof(keep) / sizeof(keep[0]); i++) {
+            size_t n = strlen(keep[i]);
+            if (strncmp(command, keep[i], n) == 0 && (command[n] == 0 || command[n] == '=')) { want = 1; break; }
+        }
+        if (want || strstr(command, "=?") != NULL || strncmp(command, "AT+EL", 5) == 0 ||
+            strncmp(command, "AT+EM", 5) == 0 || strncmp(command, "AT+EO", 5) == 0 ||
+            strncmp(command, "AT+W", 4) == 0 || strncmp(command, "AT+Q", 4) == 0 ||
+            strncmp(command, "AT+EG", 5) == 0) m3x_dump_atrsp(command, *pp_outResponse);
+    }
+    return ret;
+}
+
+/*
+ * Diagnostic interposition for at_send_command() (used for power/CFUN style
+ * commands that go through the fire-and-forget API rather than singleline).
+ */
+int at_send_command(const char* command, void** pp_outResponse, void* channelCtx) {
+    typedef int (*fn_t)(const char*, void**, void*);
+    static fn_t real = NULL;
+    if (real == NULL && s_vendor_handle != NULL) {
+        real = (fn_t)dlsym(s_vendor_handle, "at_send_command");
+    }
+    int ret = real ? real(command, pp_outResponse, channelCtx) : -99;
+    s_last_at_ns = m3x_now_ns();
+    ALOGI("M3XRIL: AT0 cmd=\"%.64s\" ctx=%p -> %d", command ? command : "(null)", channelCtx, ret);
+    if (pp_outResponse != NULL && command != NULL &&
+        (strncmp(command, "AT+CFUN", 7) == 0 || strncmp(command, "AT+EFUN", 7) == 0)) {
+        m3x_dump_atrsp(command, *pp_outResponse);
+    }
     return ret;
 }
 
@@ -447,6 +883,13 @@ const struct RIL_RadioFunctions* RIL_Init(const struct RIL_Env* env, int argc, c
         }
         ALOGI("RILSHIM: mtk-ril.so loaded at %p", handle);
         s_vendor_handle = handle;
+        /* libmal is in mtk-ril's own dependency group, so PLT lookups for its
+         * symbols never reach this shim's global definitions - patch the GOT
+         * slots explicitly. */
+        m3x_patch_got("mtk-ril.so", "mal_nw_set_data_state", (void*)mal_nw_set_data_state);
+        m3x_patch_got("mtk-ril.so", "at_send_command_singleline", (void*)at_send_command_singleline);
+        m3x_patch_got("mtk-ril.so", "RIL_onUnsolicitedResponseSocket", (void*)shim_onUnsolSocket);
+        m3x_patch_got("mtk-ril.so", "at_send_command", (void*)at_send_command);
     }
 
     init_fn = (ril_init_socket_fn)dlsym(handle, "RIL_InitSocket");
@@ -476,6 +919,10 @@ const struct RIL_RadioFunctions* RIL_Init(const struct RIL_Env* env, int argc, c
             pthread_detach(mon);
             ALOGI("M3XRIL: ctx monitor started");
         }
+        /* AT shell watcher disabled: raw at_send_command_singleline from a
+         * foreign thread returns -5 and the file-based channel is now used
+         * through the one-shot AT+ECSQ override instead. */
+        (void)m3x_at_shell;
     }
     /*
      * mtk-ril starts in RADIO_STATE_UNAVAILABLE (1, static .data init) and
@@ -494,16 +941,30 @@ const struct RIL_RadioFunctions* RIL_Init(const struct RIL_Env* env, int argc, c
             int waited = 0;
             int last = -100;
             int st = getState(0);
-            while (st == 1 && waited < 25000) {
-                usleep(200 * 1000);
-                waited += 200;
-                st = getState(0);
-                if (st != last) {
+            if (s_last_at_ns == 0) s_last_at_ns = m3x_now_ns();
+            /*
+             * The vendor channel-init thread (initRILChannels) keeps
+             * configuring the modem after the radio state already reads OFF
+             * (0), and its sequence ends with AT+EFUN=0.  If we return to
+             * rild now, the framework's RADIO_POWER(on) runs EFUN=1 right
+             * after it and the init thread's trailing EFUN=0 then leaves the
+             * modem powered off (CFUN:4) while the state says ON -> endless
+             * "searching" with RSSI 255.  So wait until the vendor's AT
+             * activity has gone quiet for 600ms.
+             */
+            while (waited < 25000) {
+                long long quiet_ms = (m3x_now_ns() - s_last_at_ns) / 1000000LL;
+                if (st != 1 && waited >= 800 && quiet_ms >= 600) break;
+                usleep(100 * 1000);
+                waited += 100;
+                long long cst = getState(0);
+                if (cst != st) {
+                    st = (int)cst;
                     ALOGI("M3XRIL: radio state -> %d after %d ms wait", st, waited);
-                    last = st;
                 }
             }
-            ALOGI("M3XRIL: RIL_Init wait done: state=%d waited=%d ms", st, waited);
+            ALOGI("M3XRIL: RIL_Init wait done: state=%d waited=%d ms quiet=%lld ms", st, waited,
+                  (m3x_now_ns() - s_last_at_ns) / 1000000LL);
         } else {
             ALOGE("M3XRIL: getRadioState not found in mtk-ril.so");
         }
