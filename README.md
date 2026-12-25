@@ -826,3 +826,60 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
 - 遗留：k337 DTB 的 I2C 拓扑也回到上游默认（`speaker_amp@34`@i2c@11014000、
   `camera_sub@10`@i2c@11017000），本轮未动；下次重打包 kernel 必须重跑完整 DTB 后处理
   （触控 + EINT + I2C），且 p29 写入后需 `sync` + `umount` 防掉文件。
+
+### 12-25 21:58 轮（k338）：锁屏死机根因 = SetAnalogSuspend 空指针 panic（codec 未 probe）
+
+- 用户报告：锁屏死机未修复，怀疑与「修屏幕不完全黑屏」改动有关。
+- 复现：强制 suspend（`echo mem > /sys/power/state`）后设备掉线并重启，重启后
+  `ro.boot.bootreason=wdt_by_pass_pwk`、`sys.boot.reason=kernel_panic,null`；
+  `/sys/fs/pstore/console-ramoops`（需 adb root）：
+  `Unable to handle kernel NULL pointer dereference at virtual address 000000ac`、
+  `PC is at SetAnalogSuspend+0x54/0x1bc`，前一行 `SetAnalogSuspend bEnable ==1 mAnaSuspend = 0`；
+  调用栈 `mtk_routing_pm_ops_suspend+0x84 → platform_pm_suspend → dpm_run_callback →
+  __device_suspend → state_store`。
+- 根因：`sound/soc/mediatek/codec/mt6351/mt_soc_codec_6351.c` 的 `SetAnalogSuspend()`
+  无条件解引用全局 `mCodec_data`（`mAudio_Ana_DevicePower[...]` 偏移 0xac）。本次启动
+  中 mt6351 codec probe 未执行（`mCodec_data` 仍为 NULL；与本机音频未通、DTB I2C 拓扑
+  回退到默认、`rt5509-aif1 not registered` 同源），每次系统 suspend 的
+  `mtk_routing_pm_ops_suspend → SetAnalogSuspend(true)` 必然 panic。
+  → 与 k336/k337 的 `POWER_OFF_SUSPEND` 无关（那是 lcm 侧）；是独立的内核 suspend 缺陷。
+- 修复：`kernel-318` commit `273829e`「audio: guard SetAnalogSuspend when codec probe never ran」，
+  在函数入口加：
+
+  ```c
+  if (mCodec_data == NULL) {
+      pr_warn("%s: codec data not initialised (probe not run), skip\n", __func__);
+      return;
+  }
+  ```
+
+  新增 hunk 用原文件 `mt_soc_codec_6351.c` 生成并本地 `git apply --check` 通过。
+  CI run `51793744186` success；产物 `Image.gz-dtb` 7581488B md5 `3213b74ff2f3591abdfd0f590ffff750`
+  （git blob `bb23cd410ff327573ed99c96313b5ca333f6c448`）。
+- 打包（`/private/tmp/m3x-kwork`）：
+  - `python3 m3x-rom/tools/fix_p25_dtb_touch.py` → `k338_Image.gz-dtb.touchfix` md5 `382ac5c127c4b5251fb9b9e8672249ed`
+  - SIM1 EINT 末字节 `0x04→0x08`（`MD1_SIM1_HOT_PLUG_EINT@0/interrupts` payload+0x7a44）→ md5 `2b0ae4ff9fd3535bc67f6fbb557a670d`
+  - 解出 `k338_Image` 17894432B md5 `a1723a193a374cb1b57b74bbb95302dd`，含字符串 `codec data not initialised`
+  - `boot-k338.img` 8017408B md5 `98d0dca7938055f07fca53e1d5f41a9d`：k337 页头（p25 首扇区 69ecd11a…）
+    + 新 kernel + 0 填充 + k337 ramdisk（0x69e00，md5 `88f81ab7bc4b2051ff412aa29e2976c2`，取自 p25 0x73b000）
+- 刷入：recovery 流程 push `/tmp/boot-k338.img` → `dd of=/dev/block/mmcblk0p25 bs=2048 conv=notrunc` →
+  回读 md5 `ccf69e3158732fc0a9400f77814b8f28` 一致 → reboot。
+  运行内核 `3.18.31+ #1 SMP PREEMPT Fri Dec 25 13:44:50 UTC 2026`。
+- 验证（k338 实机）：
+  - Awake 下强制 suspend（wakealarm +20s）：`PM: suspend entry` → `SetAnalogSuspend bEnable ==1 ... skip` →
+    `SetAnalogSuspend bEnable ==0 ... skip` → `PM: suspend exit`，无 panic，uptime 连续（43.57→69.85s）。
+  - 自然锁屏（`input keyevent 26`）75s：`Dozing` 全程、uptime 连续（280.60→341.27）、adb 不断、
+    无 `Kernel panic|Internal error`；但未产生 `PM: suspend entry`：DreamManagerService 持续持有
+    `DOZE_WAKE_LOCK`（DozeService 常驻，`DozeScreenState=OFF`、`DozeScreenBrightness=17`），
+    另有 `*telephony-radio*` partial wakelock；`screen_off_timeout=2147483647`、
+    `doze_always_on/doze_enabled=null`。
+  - Dozing/屏幕灭状态下强制 suspend（wakealarm +15s）：`PM: suspend entry`（计数 1→2）→
+    SetAnalogSuspend 两次 skip → 仍因 `DEVAPC INFRASYS_GCE`、`suspend warning: MAINPLL/UNIVPLL is on`、
+    `[SLP] SPM FIRMWARE IS NOT READY`、`SYS_MD1/SYS_C2K/SYS_MDSYS_INTF_INFRA/SYS_DIS is on`、
+    `ccci_modem_sysresume` 提前 abort；无 panic，uptime 连续（364.93→387.55）；
+    `keyevent 26` 唤醒 → `Awake/Display ON/brightness 255`，截屏为正常锁屏界面。
+- 结论：锁屏死机（内核 panic 重启）已由 k338 修复；k336/k337 的面板断电改动不是死机原因。
+- 遗留：suspend 未真正进深睡（SPM FIRMWARE IS NOT READY / modem 电源域 on，与基带未初始化相关）；
+  mt6351 codec probe 仍未跑（`mCodec_data==NULL`，只是不再 panic，根因在音频/DTB 侧）；
+  k338 DTB I2C 拓扑（`speaker_amp@34`→i2c@1100f000/tfa98xx、`camera_sub@10`→i2c@11015000/camera_sub@36）未重打；
+  自然锁屏因 DOZE_WAKE_LOCK 不进入 suspend（耗电）。
