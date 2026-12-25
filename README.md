@@ -883,3 +883,31 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
   mt6351 codec probe 仍未跑（`mCodec_data==NULL`，只是不再 panic，根因在音频/DTB 侧）；
   k338 DTB I2C 拓扑（`speaker_amp@34`→i2c@1100f000/tfa98xx、`camera_sub@10`→i2c@11015000/camera_sub@36）未重打；
   自然锁屏因 DOZE_WAKE_LOCK 不进入 suspend（耗电）。
+
+### 12-25 23:25 轮（k339）：亮屏黑屏（背光亮）修复 —— 回退 k336 的面板断电/唤醒表
+
+- 用户实测反馈：k338 下不再 panic/重启，但亮屏后「背光亮、屏幕黑」。`screencap`
+  帧缓冲正常（锁屏/桌面）、`mWakefulness=Awake / Display ON / lcd-backlight=255`，
+  肉眼全黑 —— 与 12-24 23:10 记录的 k336 回归一致（那次 k337 全量表并未真正修好）。
+- 根因：k336 `POWER_OFF_SUSPEND` 在 `lcm_suspend` 切 ENP/ENN/VDDI18/RST，resume 时
+  面板冷上电后推表无法恢复（k337 `#if 1` 全量表无效）；k335 不做断电则只有泛光、无黑屏。
+- 修复（kernel-318 commit `ccd2a95`）：回到 k335 的 suspend/resume 形态：
+  `POWER_OFF_SUSPEND` 注释禁用（suspend 不切面板电，resume 不调用 `lcm_power_switch(1)`）；
+  `lcm_slpout` 大表恢复 `#if 0`（sleep-out 仅发 `0x00 0x99 0x9527 / 0x35 0 / 0x11 + 120ms`，
+  随后 `lcm_dispon` 0x29）。k338 的 `SetAnalogSuspend` NULL 保护保留。补丁 162 个 hunk 行数校验一致。
+- CI：run `51803096171` success（`kernel-out` 提交 `f815e8c`）；`Image.gz-dtb` 7581334B
+  md5 `19c9ddf1143166a4ad7e268e02ef24d5`（blob `d85b3947f44d52b2dc22d77e781bfeb9576b58be`）。
+- 打包：新增 `/private/tmp/m3x-kwork/pack_k339.py`（内联触控 5 字节 + SIM1 EINT
+  `[0,4]→[0,8]`，用 k338 CI 原件回放复现 boot-k338 md5 `98d0dca7…` 自检通过）→
+  kernel 7581334B md5 `924f6b0fa33da85c7adf3852a667c765`；`boot-k339.img` 8017408B
+  md5 `b3891028d8d75ede78075748a0db59bb`（k338 头 + k337 ramdisk `88f81ab7…`）。
+- 刷入：push → `reboot recovery` → `dd of=/dev/block/mmcblk0p25 bs=2048 conv=notrunc`
+  → 回读前 8017408B md5 `b3891028…` 一致 → reboot；`uname` = `3.18.31+ #1 SMP PREEMPT
+  Fri Dec 25 14:58:52 UTC 2026`。
+- 验证（k339 实机）：启动 Display ON、keepalive 起后 `lcd-backlight=255`（`sys.boot_completed`
+  前为 0 属正常时序）；`input keyevent 26` 锁屏 `Dozing/OFF/0` → 唤醒 `Awake/ON/255`；
+  dmesg 无 `lcm_power_switch`（仅 boot `[LCM]get lcm parameters`），即 suspend 不再切面板电源；
+  触控 `FT5x0x` probe 正常、`/dev/input/event5` 在位。
+- 待肉眼确认：锁屏→唤醒后画面是否恢复（帧缓冲一直正常，软件侧无法证明面板点亮）。
+- 遗留：k336 的「全黑无泛光」目标回归（已让位于显示正常）；日后若要兼得，需重做面板
+  上电/DSI 时序而非简单断电。
