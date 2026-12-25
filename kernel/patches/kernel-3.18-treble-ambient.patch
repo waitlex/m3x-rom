@@ -201,7 +201,7 @@ index 00000000..dcd60003
 +	{REGFLAG_END_OF_TABLE, 0x00, {} }
 +};
 +static struct LCM_setting_table lcm_slpout[] = {
-+#if 1
++#if 0 /* k339: back to k335 sleep-out table (panel stays powered; LK inits at boot) */
 +	{0xff,3,{0x87,0x16,0x01}},
 +	{0x00,1,{0x80}},
 +	{0xff,2,{0x87,0x16}},
@@ -524,7 +524,7 @@ index 00000000..dcd60003
 +	push_table(lcm_slpout, sizeof(lcm_slpout)/sizeof(struct LCM_setting_table),1);
 +	push_table(lcm_dispon, sizeof(lcm_dispon)/sizeof(struct LCM_setting_table),1);
 +}
-+#define POWER_OFF_SUSPEND
++/* #define POWER_OFF_SUSPEND */ /* k339: cutting panel rails in suspend broke resume -> black panel w/ backlight on (k336 regression) */
 +static void lcm_suspend(void)
 +{
 +	push_table(lcm_dispoff, sizeof(lcm_dispoff)/sizeof(struct LCM_setting_table), 1);
