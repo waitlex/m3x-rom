@@ -15391,3 +15391,17 @@ index b48281a..b5526d7 100644
  	DTS_GPIO_STATE_MAX,	/* for array size */
  } DTS_GPIO_STATE;
  
+diff --git a/sound/soc/mediatek/codec/mt6351/mt_soc_codec_6351.c b/sound/soc/mediatek/codec/mt6351/mt_soc_codec_6351.c
+--- a/sound/soc/mediatek/codec/mt6351/mt_soc_codec_6351.c
++++ b/sound/soc/mediatek/codec/mt6351/mt_soc_codec_6351.c
+@@ -354,6 +354,10 @@
+ void SetAnalogSuspend(bool bEnable)
+ {
+ 	pr_warn("%s bEnable ==%d mAnaSuspend = %d\n", __func__, bEnable, mAnaSuspend);
++	if (mCodec_data == NULL) {
++		pr_warn("%s: codec data not initialised (probe not run), skip\n", __func__);
++		return;
++	}
+ 	if ((bEnable == true) && (mAnaSuspend == false)) {
+ 		/*Ana_Log_Print();*/
+ 		SavePowerState();
