@@ -796,3 +796,33 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
   亮度 255；连续 3 轮灭/亮循环状态都稳定，无掉线、无 ANR、uptime 连续；截屏
   `screen/k337_now.png` 为正常锁屏（12:23 12月25日周五）。
 - 待用户确认：锁屏→解锁后屏幕是否出图（只能肉眼确认）。
+
+### 12-25 21:00 轮：k337 触控 DTB 回退修复 + p29 keepalive 丢失修复
+- 用户报告：① 无法触控；② 锁屏会直接关机。
+- 根因确认：
+  - 触控：k337 boot 镜像里的 DTB 是 CI 原版（上一轮只补了 EINT，未重做触控/I2C 的
+    DTB 后处理；`/private/tmp/m3x-loop` 被系统清空，旧 `dtb_fix_reapply.py` 已丢失）：
+    `/i2c@11007000/cap_touch@5d`、`reg=0x5d`、`rstoutput0/1 pins_cmd_dat pins=0x0a00`；
+    `ft5x0x: probe of 0-005d failed`，`/dev/input/event5 mtk-tpd` 不存在。
+  - 锁屏关机：实测不是自动重启。`mWakefulness=Awake` / `mScreenState=ON` /
+    `lcm_power_switch enable=1` 正常，但 `lcd-backlight/brightness=0` ——
+    `/system/vendor/bin/m3x_bl_keepalive.sh` 与 `/system/vendor/etc/init/init.m3xbl.rc`
+    再次从 p29 丢失（无日志 ext4），背光桥接无进程，架构亮度 255 写不进 LED 节点，
+    亮屏全黑；叠加触控驱动未加载 → 表现为「锁屏后直接关机」。
+    `persist.sys.boot.reason.history` 最近为 `cold,powerkey`（长按电源键），无自动重启。
+- 修复（recovery：`/tmp/p29` 挂载 + dd p25）：
+  - p25 载荷 5 字节（md5 `f92bd399d7a9130b124a7a32f0f573fd`）：
+    - DTB strings `cap_touch@5d` → `cap_touch@38`
+    - `cap_touch@38:reg` `0x5d` → `0x38`
+    - `/pinctrl@10005000/rstoutput0|1/pins_cmd_dat:pins` `0x0a00` → `0x3800`
+    - 保留 EINT `[0,8]`。复现脚本入库 `tools/fix_p25_dtb_touch.py`（幂等，已双跑验证）。
+  - p29 写回 keepalive：
+    `/system/vendor/bin/m3x_bl_keepalive.sh`（md5 `0b333d2d396c6118c4c14d2a3f23552e`）、
+    `/system/vendor/etc/init/init.m3xbl.rc`（md5 `3d269178ffc03e55adc3470faf7572c7`）。
+- 验证：`ft5x0x` probe 成功、`/dev/input/event5 mtk-tpd` 出现、
+  `tpd_def_calmat=4096,0,0,0,4096,0,0,0`、DTB `cap_touch@38 reg=0x38`；
+  keepalive pid 1379 运行、亮度 255；锁屏 30s → `Dozing/OFF/0/lcm_power_switch=0` →
+  唤醒 → `Awake/ON/255/lcm_power_switch=1`，无重启；rild/viarild/mal-daemon/fuelgauged running。
+- 遗留：k337 DTB 的 I2C 拓扑也回到上游默认（`speaker_amp@34`@i2c@11014000、
+  `camera_sub@10`@i2c@11017000），本轮未动；下次重打包 kernel 必须重跑完整 DTB 后处理
+  （触控 + EINT + I2C），且 p29 写入后需 `sync` + `umount` 防掉文件。
