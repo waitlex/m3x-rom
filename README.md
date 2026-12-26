@@ -1301,3 +1301,12 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
 - 原始 17 int 样本：`0 67 -1 -1 -1 -1 -1 99 74 7 237 2147483647 2147483647 2147483647 2147483647 2147483647 2147483647`
   → 裁成 v10 后框架：`mLte rsrp=-74 rsrq=-7 rssnr=237 cqi=2147483647 level=4`；截图确认状态栏
   「46011 — 中国电信 + LTE + 满格三角」；22:07 复查仍 `LTE/46011`、`mDataConnectionState=2`、ping 0% loss。
+
+#### 22:08–22:11 对照实验：CEMODE=1 会复现掉网，确认 CEMODE=0 才是正确配置
+
+- `AT+CEMODE=1` + `AT+COPS=0`：PS 正常注册（`+CGREG: 3,1,"7508","076AA841"`），但 `+CREG: 3,0,...,7,0,18`
+  （CS 注册仍被拒 cause 18），~85 s 后（22:09:37）`+CEREG: 3,4,"2855","00001C78"` 落 GSM 46000 → 22:10:02 起 searching (2)。
+- 立刻 `AT+CEMODE=0` + `AT+COPS=0` → 22:11:0x 回到 `+CEREG: 3,1`、`+CGACT: 0,1`、`mLte rsrp=-74 level=4`、
+  `mDataConnectionState=2`、ccmni0 10.3.240.56、ping 0% loss、HTTP 200。
+- 结论：凡带 CS 的 CEMODE（1/3）→ 联合附着被拒（cause 18）→ ~90 s 掉 LTE 落 GSM 46000；CEMODE=0（EPS-only）稳定。
+  语音/短信需要另走 VoLTE(IMS) 或 CDMA 1x 方案，不能在 LTE 上做 CS 注册。
