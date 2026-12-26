@@ -1117,3 +1117,38 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
   - 亮度节点锁 0 / 醒 255；无 lm36272 写失败、无 scheduling while atomic/BUG，keepalive running。
 - 待用户肉眼确认锁屏瞬间无任何短暂残光。
 - 遗留不变。
+
+### 12-26 15:26–16:57 轮（k347 内核 + overlay 禁用 doze 梦）：剩余「短暂背光」= Android doze 黑屏阶段 + ColorFade 关屏动画
+
+- 用户反馈 k346 后仍「有」（短暂背光）。
+- k347（kernel-318 `698ebbc`）：`ft8716` 的 `lcm_suspend` 关背光之外，新增
+  `drivers/misc/mediatek/video/mt6757/videox/primary_display.c` 补丁：`primary_display_suspend()` 入口
+  第一行调 `lm36272_screen_off()`（早于 `dpmgr_path_stop()`），且 `lm36272_screen_off()` 先清 reg
+  0x04/0x05=0 再写 0x08=0；CI `51915874080` success；`boot-k347.img` md5
+  `0b7301d5f2ec53f6c7ad97a18dae3391`（Image.gz-dtb 7582634B md5 `9e4a60c953a77c82fe592a4aae30ccdf`）。
+  刷机后实测：锁屏 `[LM36272] screen off` @47.030345（primary 入口）→ 再次 @47.060325（lcm_suspend，
+  +30ms）→ `LCD OFF Notify` @47.237868；唤醒 `screen on` @55.590465 → `LCD ON Notify` @55.640245。
+- 但实机日志发现剩余 ~0.45–0.65s 亮背光在 `mtk-tpd LCD OFF`/内核关断之前：
+  - 按键 → `PowerManagerService: Going to sleep ...` @39.338；
+  - `DreamManagerService: Entering dreamland` → `DreamController: Starting dream: DozeService` @39.349；
+  - `DisplayPowerController: Brightness [255]` @39.539 → `Brightness [17] doze` @39.540（DozeService 黑屏）；
+  - `Blocking screen off` @39.962 → `Brightness [0] screen_off` @39.989（此时才 HWC off + 内核关背光）。
+  - 即锁屏先进入 DOZING：SystemUI DozeService 把画面画黑，但系统没有 light@2.0 HAL，亮度写入被
+    frameworks lights JNI 丢弃，实际背光仍停在上次亮度（keepalive 1s 轮询），~0.45–0.65s 后才 screen_off。
+- 修复（ROM overlay，用户选型「改 ROM overlay 禁用 doze」）：
+  - `device/mediatek/mt6757-common/overlay/frameworks/base/core/res/res/values/config.xml`：
+    `<string name="config_dozeComponent">` 由 `com.android.systemui/com.android.systemui.doze.DozeService`
+    改为空串。commit `419be54` push main。
+  - 通过 `ci-modules.yml` workflow_dispatch（modules=`framework-res`）构建，run `51922101199` success，
+    release `mods-8` 资产 `m3x-modules.tar.gz` 内 `out/systemfiles/framework/framework-res.apk`（39423557B，
+    md5 `9cdd221dbf61b0e59cefd72230482f31`）；`aapt2 dump` 对比旧包资源仅 `config_dozeComponent` 一处差异。
+  - recovery 挂 p29（`/tmp/p29`）替换 `/tmp/p29/system/framework/framework-res.apk`，chmod 644、`sync`、
+    `umount`；重启后 `/system/framework/framework-res.apk` md5 一致，开进系统正常。
+- 实测（overlay 生效后）：按键 `Going to sleep` 16:56:32.684 → 无 `Dozing/Starting dream DozeService`，
+  直接 `Asleep`；但 `DisplayPowerController: Brightness [255]` @32.789 → `Blocking screen off` @33.213 →
+  `Brightness [0] screen_off` @33.234，仍有 ~0.43s —— 为 AOSP **ColorFade 关屏动画**
+  （`COLOR_FADE_OFF_ANIMATION_DURATION_MILLIS = 400`，`mColorFadeEnabled=!isLowRamDeviceStatic()`；
+  动画期间屏幕渐黑、背光保持 255，动画结束才 setScreenState(OFF) → 内核关背光）。
+- 结论：k347 已消除面板 off 之后一切留光；overlay 已消除 DozeService 黑屏阶段；剩余为 framework
+  400ms ColorFade 动画本身。下一步待用户确认：a) p29 keepalive 脚本监听 `Going to sleep` 立即写背光 0
+  （秒关）；b) 关系统动画（animator_duration_scale 0）验证/固化；c) 接受标准淡出动画。
