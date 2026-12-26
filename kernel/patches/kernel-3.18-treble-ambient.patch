@@ -15429,7 +15429,7 @@ diff --git a/sound/soc/mediatek/codec/mt6351/mt_soc_codec_6351.c b/sound/soc/med
  		/*Ana_Log_Print();*/
  		SavePowerState();
 diff --git a/drivers/misc/mediatek/video/common/aal20/ddp_pwm.c b/drivers/misc/mediatek/video/common/aal20/ddp_pwm.c
-index 675fe68..808c599 100644
+index 675fe68..969ecb6 100644
 --- a/drivers/misc/mediatek/video/common/aal20/ddp_pwm.c
 +++ b/drivers/misc/mediatek/video/common/aal20/ddp_pwm.c
 @@ -422,6 +422,18 @@ int disp_pwm_set_backlight_cmdq(disp_pwm_id_t id, int level_1024, void *cmdq)
@@ -15444,14 +15444,14 @@ index 675fe68..808c599 100644
 +		 */
 +		reg_base = pwm_get_reg_base(id);
 +		DISP_REG_MASK(cmdq, reg_base + DISP_PWM_CON_1_OFF, 0, 0x1fff << 16);
-+		DISP_REG_MASK(cmdq, reg_base + DISP_PWM_EN_OFF, 0x0, 0x1);
++		DISP_REG_MASK(cmdq, reg_base + DISP_PWM_EN_OFF, 0x1, 0x1);
 +		DISP_REG_MASK(cmdq, reg_base + DISP_PWM_COMMIT_OFF, 1, ~0);
 +		DISP_REG_MASK(cmdq, reg_base + DISP_PWM_COMMIT_OFF, 0, ~0);
-+		PWM_NOTICE("M3X: backlight 0 in duplicate branch, PWM forced off");
++		PWM_NOTICE("M3X: backlight 0 in duplicate branch, PWM duty 0 (en kept 1)");
  	} else {
  		g_pwm_duplicate_count = (g_pwm_duplicate_count + 1) & 63;
  	}
-@@ -466,6 +478,27 @@ static int ddp_pwm_power_off(DISP_MODULE_ENUM module, void *handle)
+@@ -466,26 +478,41 @@ static int ddp_pwm_power_off(DISP_MODULE_ENUM module, void *handle)
  	int ret = -1;
  
  	PWM_MSG("ddp_pwm_power_off: %d\n", module);
@@ -15467,10 +15467,10 @@ index 675fe68..808c599 100644
 +		unsigned long reg_base = pwm_get_reg_base(DISP_PWM0);
 +
 +		DISP_REG_MASK(NULL, reg_base + DISP_PWM_CON_1_OFF, 0, 0x1fff << 16);
-+		DISP_REG_MASK(NULL, reg_base + DISP_PWM_EN_OFF, 0x0, 0x1);
++		DISP_REG_MASK(NULL, reg_base + DISP_PWM_EN_OFF, 0x1, 0x1);
 +		DISP_REG_MASK(NULL, reg_base + DISP_PWM_COMMIT_OFF, 1, ~0);
 +		DISP_REG_MASK(NULL, reg_base + DISP_PWM_COMMIT_OFF, 0, ~0);
-+		PWM_NOTICE("M3X: PWM output forced off on display power-off (en=0x%x con0=0x%x con1=0x%x dbg=0x%x)",
++		PWM_NOTICE("M3X: PWM duty forced 0 on display power-off (en=0x%x con0=0x%x con1=0x%x dbg=0x%x)",
 +			   DISP_REG_GET(reg_base + DISP_PWM_EN_OFF),
 +			   DISP_REG_GET(reg_base + DISP_PWM_CON_0_OFF),
 +			   DISP_REG_GET(reg_base + DISP_PWM_CON_1_OFF),
@@ -15479,3 +15479,32 @@ index 675fe68..808c599 100644
  #ifdef ENABLE_CLK_MGR
  	if (module == DISP_MODULE_PWM0) {
  		atomic_set(&g_pwm_backlight[0], 0);
+-#ifdef CONFIG_MTK_CLKMGR /* MTK Clock Manager */
+-#if defined(CONFIG_ARCH_MT6752)
+-		disable_clock(MT_CG_DISP1_DISP_PWM_26M, "PWM");
+-		disable_clock(MT_CG_DISP1_DISP_PWM_MM, "PWM");
+-#elif defined(CONFIG_ARCH_MT6580)
+-		disable_clock(MT_CG_PWM_MM_SW_CG, "PWM");
+-#else
+-		disable_clock(MT_CG_PERI_DISP_PWM, "DISP_PWM");
+-#endif
+-#else /* Common Clock Framework */
+-		ddp_clk_disable(DISP_PWM);
+-#endif
++		/*
++		 * M3X k343: keep the PWM clock and its clk source running while
++		 * the screen is off.  If the module is gated the output pin is
++		 * no longer driven at 0% duty; the backlight driver IC then sees
++		 * a stopped/missing PWM input and keeps the LEDs faintly lit.
++		 * We stop the modulation (duty 0) but not the clock.
++		 */
+ 	}
+ #endif
+-	ret = disp_pwm_get_cust_led(&pwm_src, &pwm_div);
+-	if (!ret)
+-		disp_pwm_clksource_disable(pwm_src);
++	(void)pwm_src;
++	(void)pwm_div;
+ 
+ 	return 0;
+ }
