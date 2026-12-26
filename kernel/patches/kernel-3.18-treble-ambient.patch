@@ -15429,14 +15429,29 @@ diff --git a/sound/soc/mediatek/codec/mt6351/mt_soc_codec_6351.c b/sound/soc/med
  		/*Ana_Log_Print();*/
  		SavePowerState();
 diff --git a/drivers/misc/mediatek/video/common/aal20/ddp_pwm.c b/drivers/misc/mediatek/video/common/aal20/ddp_pwm.c
-index 675fe68..99fd586 100644
+index 675fe68..808c599 100644
 --- a/drivers/misc/mediatek/video/common/aal20/ddp_pwm.c
 +++ b/drivers/misc/mediatek/video/common/aal20/ddp_pwm.c
-@@ -463,9 +463,26 @@ static int ddp_pwm_power_off(DISP_MODULE_ENUM module, void *handle)
- {
- 	unsigned int pwm_div = 0;
- 	unsigned int pwm_src = 0;
-+	unsigned long reg_base = 0;
+@@ -422,6 +422,18 @@ int disp_pwm_set_backlight_cmdq(disp_pwm_id_t id, int level_1024, void *cmdq)
+ 		DISP_REG_MASK(cmdq, reg_base + DISP_PWM_COMMIT_OFF, 0, ~0);
+ 
+ 		g_pwm_duplicate_count = 0;
++	} else if (level_1024 == 0) {
++		/*
++		 * M3X: hardware may still be on (power-off raced with the cache
++		 * reset, or a previous duty write was skipped); always force the
++		 * output off when brightness 0 is requested.
++		 */
++		reg_base = pwm_get_reg_base(id);
++		DISP_REG_MASK(cmdq, reg_base + DISP_PWM_CON_1_OFF, 0, 0x1fff << 16);
++		DISP_REG_MASK(cmdq, reg_base + DISP_PWM_EN_OFF, 0x0, 0x1);
++		DISP_REG_MASK(cmdq, reg_base + DISP_PWM_COMMIT_OFF, 1, ~0);
++		DISP_REG_MASK(cmdq, reg_base + DISP_PWM_COMMIT_OFF, 0, ~0);
++		PWM_NOTICE("M3X: backlight 0 in duplicate branch, PWM forced off");
+ 	} else {
+ 		g_pwm_duplicate_count = (g_pwm_duplicate_count + 1) & 63;
+ 	}
+@@ -466,6 +478,27 @@ static int ddp_pwm_power_off(DISP_MODULE_ENUM module, void *handle)
  	int ret = -1;
  
  	PWM_MSG("ddp_pwm_power_off: %d\n", module);
@@ -15449,12 +15464,17 @@ index 675fe68..99fd586 100644
 +		 * duty/PWM_EN stays in the hardware and the panel keeps glowing
 +		 * faintly while the screen is locked.
 +		 */
-+		reg_base = pwm_get_reg_base(DISP_PWM0);
++		unsigned long reg_base = pwm_get_reg_base(DISP_PWM0);
++
 +		DISP_REG_MASK(NULL, reg_base + DISP_PWM_CON_1_OFF, 0, 0x1fff << 16);
 +		DISP_REG_MASK(NULL, reg_base + DISP_PWM_EN_OFF, 0x0, 0x1);
 +		DISP_REG_MASK(NULL, reg_base + DISP_PWM_COMMIT_OFF, 1, ~0);
 +		DISP_REG_MASK(NULL, reg_base + DISP_PWM_COMMIT_OFF, 0, ~0);
-+		PWM_NOTICE("M3X: PWM output forced off on display power-off");
++		PWM_NOTICE("M3X: PWM output forced off on display power-off (en=0x%x con0=0x%x con1=0x%x dbg=0x%x)",
++			   DISP_REG_GET(reg_base + DISP_PWM_EN_OFF),
++			   DISP_REG_GET(reg_base + DISP_PWM_CON_0_OFF),
++			   DISP_REG_GET(reg_base + DISP_PWM_CON_1_OFF),
++			   DISP_REG_GET(reg_base + 0x20));
 +	}
  #ifdef ENABLE_CLK_MGR
  	if (module == DISP_MODULE_PWM0) {
