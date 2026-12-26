@@ -1064,3 +1064,33 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
     根治需改 p29 脚本（记录 boot_id 或 pid+cmdline 校验，用户确认后再动 p29）。
   - 深睡（SPM FIRMWARE NOT READY/ccci_modem_sysresume）、基带无信号、音频、前摄、WiFi、
     DTB I2C 拓扑（speaker_amp@34/camera_sub@36）等遗留不变；k343 的 PWM 时钟常开 hack 保留（暂不耗电关切）。
+
+### 12-26 14:35–14:57 轮（k345）：lcm_suspend/resume 同步切/恢复 LM36272 BL_EN，消除锁屏「黑屏后短暂背光」
+
+- 用户反馈 k344 后：按下电源键锁屏时「先是黑屏存在短暂的背光，随后背光消失」（泛光已解，但关背光滞后 ~1.5s）。
+- 时间线（k344 实机）：`mtk-tpd: LCD OFF Notify` 先发生（LCM suspend），
+  `DisplayPowerController: Brightness [0] reason 'screen_off'` 约 1.5s 后才把 brightness 写 0
+  → LM36272 BL_EN 只能等这次回调才写 0，期间面板已黑但背光仍亮。
+- k345（kernel-318 `1ad6fe3`）：
+  - `lm36272.c`：新增 `lm36272_level`（仅记录非 0 用户亮度，`set_brightness(0)` 不清），
+    新增 `lm36272_screen_off()`（直接写 reg 0x08=0x00，`last_code=0`，后续 brightness=0 为 no-op）
+    与 `lm36272_screen_on()`（用 `lm36272_level` 重写 reg 0x04/0x05 + 0x08=0x13，level=0 保持关断）；
+    probe 重置 level=0；成功/失败均有 `[LM36272] screen off/on ...` 日志。
+  - `include/linux/lm36272.h`：声明上述两函数。
+  - `ft8716_fhd_vdo_sharp.c`：`#include <linux/lm36272.h>`（BUILD_LK 保护）；
+    `lcm_suspend()` 在 `lcm_bias_switch(0)` 后、与 `lcm_dispoff` 同一路径调用 `lm36272_screen_off()`；
+    `lcm_resume()` 在 `lcm_dispon` 后调用 `lm36272_screen_on()`（均 `#ifndef BUILD_LK`）。
+  - 补丁 `git apply --check` 通过（ft8716 新文件 568 行、lm36272.c 237 行、header 15 行）；
+    DTB 未改动（仍为 k344 的 `20bf559e...`）。
+- CI：run `51910421279` success；build.log 普通编译 `ft8716_fhd_vdo_sharp.o` 与 `lm36272.o`；
+  `Image.gz-dtb` 7581937B md5 `3a96227570b71c661c9f7f5988c3a3f4`；打包 kernel md5 `531a393e1e97c8951cb168d269feabdf`；
+  `boot-k345.img` 8019456B md5 `67210c36a951071fb13f4312ac3c6002`。
+- 刷入：recovery dd p25，回读 md5 一致；`uname` = `3.18.31+ #1 SMP PREEMPT Sat Dec 26 06:44:08 UTC 2026`。
+- 实机验证：
+  - 锁屏（14:57:18）：同一线程同一秒输出 `[LM36272] screen off: BL_EN=0 (keep level 255)` 紧邻
+    `mtk-tpd: LCD OFF Notify`；`DisplayPowerController Brightness [0] 'screen_off'` 在 14:57:19.530（晚 ~1.5s）。
+  - 唤醒（14:57:27）：`[LM36272] screen on: restore level 255 (code 1903)` 紧邻 `LCD ON Notify`；
+    亮度节点 255；无 `lm36272` 写失败、无 `scheduling while atomic/BUG`；keepalive `running`。
+  - 待用户肉眼确认：锁屏瞬间背光与面板同步熄灭（无短暂残光），亮屏正常。
+- 遗留不变：suspend 深睡（SPM FIRMWARE NOT READY）、基带/电信卡、音频、前摄、WiFi、
+  DTB I2C 拓扑未重打、p29 keepalive 陈旧 PID 缺陷、k343 PWM 时钟常开 hack。
