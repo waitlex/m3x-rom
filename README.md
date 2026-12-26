@@ -942,3 +942,42 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
     `Kernel panic|Internal error` 计数 0，截屏为正常锁屏界面。
 - 待肉眼确认：陌生环境锁屏应与 k336 一样全黑无泛光；唤醒后画面应正常显示（k340 未断
   VDDI18/RST，理论上不会复现 k336 的黑屏）。若唤醒黑屏，下一步改为 resume 重推全量表或加长上电延时。
+
+### 12-26 12:05 轮（k341）：锁屏泛光真正根因 = `ddp_pwm_power_off` 把缓存清零导致背光关闭写被跳过，PWM 硬件保持锁屏前占空比
+
+- 用户反馈 k340 后：「依旧泛光，多次按电源键画面显示正常」→ 显示恢复链路没问题，问题在背光。
+- 定位（实机开 dynamic_debug：`ddp_pwm.c` / `leds.c` / `ddp_dump.c`）：
+  - 锁屏时序：`[LCM]lcm_bias_switch enable = 0`（48.079）→ `[PWM] ddp_pwm_power_off: 30`
+    （48.089）→ 约 0.9s 后 `[LED][BL] Set Backlight directly L:0 map:0`（48.110），
+    但之后**没有任何 `disp_pwm_set_backlight_cmdq` 写寄存器的日志**。
+  - 代码：`ddp_pwm_power_off()`（`video/common/aal20/ddp_pwm.c`）先
+    `atomic_set(&g_pwm_backlight[0], 0)` 再关 DISP_PWM 时钟，却不清 `PWM_EN`/`CON_1`；
+    keepalive 随后写亮度 0 → `disp_pwm_set_backlight_cmdq()` 里
+    `old_pwm = atomic_xchg(...,0)` 返回 0 == `level_1024(0)` → **直接返回不写硬件**。
+    结果 `PWM_EN=1`、duty 保持锁屏前亮度（用户亮度 1 → duty=4），背光 LED 持续微亮 = 泛光。
+  - k340 只切 ENP/ENN 偏压不能消除光源（k336 全断电变黑只是面板无偏压不透光掩住了背光）；
+    k336 恢复黑屏则是冷上电丢寄存器所致，二者独立。
+  - 唤醒后实测 `dump_reg:30`：`PWM_EN=0x1, PWM_CON_0=0x10000, PWM_CON_1=0x403ff`
+    （高 13 位 duty=4、低 10 位周期 1023），吻合 brightness=1；锁屏时 PWM 时钟被关，
+    dump 读出全 `0x403ff`（不可读，证实时钟已 gated）。
+- 修复（kernel-318 commit `f00cc94`）：`ddp_pwm_power_off()` 在关时钟前（`module ==
+  DISP_MODULE_PWM0`，无条件）用 `DISP_REG_MASK(NULL, ...)` 清 `CON_1` duty（mask
+  `0x1fff<<16`）、`PWM_EN=0`、`COMMIT` 1→0，并 `PWM_NOTICE("M3X: PWM output forced off
+  on display power-off")`；保留原 atomic 清 0。diff 由真实源码生成、`git apply --check` 通过，
+  追加到 `kernel-318-treble-ambient.patch`（163 hunks 行数校验 0 mismatch）。
+- CI：run `51893139712` success（约 5 分钟，kernel-out 提交 `899150acb837b02a69d2e50f6d506f8f3dc853a0`）；
+  `Image.gz-dtb` 7581857B md5 `0d64614d2d195c23d1dbc2166345b430`（blob `bb85f7cc0a55ed979fd29ef7c4fb3fdceb6d913d`）。
+- 打包：`pack_k339.py` → kernel 7581857B md5 `69692ac56ecb88deb73013cf7235af53`；
+  `boot-k341.img` 8019456B md5 `46696bd3c47b6e8618fd21013a180d12`（k338 头 + k337 ramdisk）。
+- 刷入：recovery dd p25，回读前 8019456B md5 一致；`uname` = `3.18.31+ #1 SMP PREEMPT
+  Sat Dec 26 03:58:04 UTC 2026`。
+- 验证（k341 实机）：
+  - 锁屏：`Dozing / Display OFF / bl=0`，pins 17/18 `01001110`；日志顺序
+    `lcm_bias_switch enable=0` → `[PWM] M3X: PWM output forced off on display power-off`
+    （48.089）→ `Set Backlight L:0`（48.110）。
+  - 第二轮：`Set Backlight L:0`（82.277）→ `M3X: PWM output forced off`（82.359），
+    两种先后顺序都能确保硬件关断；`M3X PWM forced off` 计数 2，`Kernel panic|Internal error` 0。
+  - 唤醒：`Awake / ON / bl=1`、pins 17/18 回高，`lcm_bias_switch enable=1` →
+    `Set Backlight L:1`；`dump_reg:30` = `PWM_EN=0x1, CON_0=0x10000, CON_1=0x403ff`（duty 4）
+    确认背光恢复；uptime 连续（94.49s），截屏正常锁屏界面。
+- 待肉眼确认：锁屏后应彻底全黑、无泛光；按电源键唤醒显示正常。
