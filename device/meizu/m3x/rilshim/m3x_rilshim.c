@@ -37,6 +37,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/system_properties.h>
 #include <time.h>
 #include <unistd.h>
 #include <stddef.h>
@@ -158,14 +159,14 @@ static int m3x_got_patch_cb(struct dl_phdr_info* info, size_t sz, void* data) {
         return 0;
     }
     uintptr_t symtab = 0, strtab = 0, jmprel = 0;
-    size_t pltrelsz = 0, syment = sizeof(Elf64_Sym);
+    size_t pltrelsz = 0;
     for (const Elf64_Dyn* d = dyn; d->d_tag != DT_NULL; d++) {
         switch (d->d_tag) {
             case DT_SYMTAB: symtab = (uintptr_t)d->d_un.d_ptr; break;
             case DT_STRTAB: strtab = (uintptr_t)d->d_un.d_ptr; break;
             case DT_JMPREL: jmprel = (uintptr_t)d->d_un.d_ptr; break;
             case DT_PLTRELSZ: pltrelsz = (size_t)d->d_un.d_val; break;
-            case DT_SYMENT: syment = (size_t)d->d_un.d_val; break;
+            case DT_SYMENT: break;
             default: break;
         }
     }
@@ -462,24 +463,6 @@ static void shim_onRequestComplete(void* t, int e, void* response, size_t respon
             }
         }
     }
-    if (0 && req == 1 && e == 0 && response != NULL && responselen > 0 && responselen <= 2048) {
-        uint8_t* d = *(uint8_t**)response;
-        size_t sz = *(size_t*)((uint8_t*)response + 8);
-        if (d != NULL && sz >= responselen && sz <= 4096) {
-            char hex[3 * 256 + 1];
-            char asc[257];
-            size_t n = responselen < 256 ? responselen : 256;
-            for (size_t i = 0; i < n; i++) {
-                snprintf(hex + 3 * i, 4, "%02x ", d[i]);
-                asc[i] = (d[i] >= 32 && d[i] < 127) ? (char)d[i] : '.';
-            }
-            asc[n] = 0;
-            ALOGI("M3XRIL: SIMSTAT len=%zu data=%s", responselen, hex);
-            ALOGI("M3XRIL: SIMSTAT asc=%s", asc);
-        } else {
-            ALOGI("M3XRIL: SIMSTAT parcel layout unexpected d=%p sz=%zu", d, sz);
-        }
-    }
     /*
      * RIL_REQUEST_GET_SIM_STATUS: vendor returns a flat RIL_CardStatus_v6
      * (408 bytes): card_state, universal_pin_state, gsm/cdma/ims app indexes,
@@ -517,9 +500,14 @@ static void shim_onRequestComplete(void* t, int e, void* response, size_t respon
             char** arr = (char**)response;
             int nptr = (int)(responselen / 8);
             if (nptr > 16) nptr = 16;
+            ALOGI("M3XRIL: RESP%d len=%zu nptr=%d", req, responselen, nptr);
             for (int i = 0; i < nptr; i++) {
                 unsigned long pv = (unsigned long)arr[i];
-                if (pv > 0x1000UL && pv < 0x800000000000UL) {
+                /* A6 fills unused/numeric slots with arbitrary values (seen
+                 * 0x63ffffffff, 0x4300000000). Only dereference if the page
+                 * is actually mapped in our address space (msync probe). */
+                if (pv >= 0x10000UL && pv < 0x800000000000UL &&
+                    msync((void*)(pv & ~0xfffUL), 4096, MS_ASYNC) == 0) {
                     char buf[33];
                     int k = 0;
                     for (; k < 32; k++) { char c = arr[i][k]; if (!c) break; buf[k] = (c >= 32 && c < 127) ? c : '?'; }
@@ -573,6 +561,19 @@ static void shim_onUnsolicitedResponse(int unsolResponse, const void* data, size
     if (s_unsolCnt < 300) {
         s_unsolCnt++;
         ALOGI("RILSHIM: onUnsolicitedResponse id=%d len=%zu", unsolResponse, datalen);
+    }
+    /* MTK vendor URCs (e.g. 3015 = +PSBEARER/+CEREG data-reg state change)
+     * are unknown to AOSP's unsol dispatcher ("unsupported unsolicited
+     * response code"), so the framework never re-polls registration after
+     * the LTE PDN comes up. Translate 3015 into AOSP's standard
+     * RIL_UNSOL_RESPONSE_NETWORK_STATE_CHANGED (1002, no payload) so
+     * ServiceStateTracker polls again and picks up the registered state. */
+    if (unsolResponse == 3015) {
+        ALOGI("RILSHIM: map vendor unsol 3015 -> 1002 (network state changed)");
+        if (s_aosp_env != NULL && s_aosp_env->OnUnsolicitedResponse != NULL) {
+            s_aosp_env->OnUnsolicitedResponse(1002, NULL, 0);
+        }
+        return;
     }
     if (s_aosp_env != NULL && s_aosp_env->OnUnsolicitedResponse != NULL) {
         s_aosp_env->OnUnsolicitedResponse(unsolResponse, data, datalen);
@@ -648,8 +649,149 @@ static void m3x_onRequest(int request, void* data, size_t datalen, void* t) {
     if (request != 14 /* SIM_IO, noisy */) {
         ALOGI("M3XRIL: onRequest id=%d datalen=%zu token=%p", request, datalen, t);
     }
+    /*
+     * A6 mtk-ril has no SIM logical-channel support (no handler for the AOSP
+     * request ids 115/116/117) and silently drops them without ever calling
+     * OnRequestComplete.  UiccCarrierPrivilegeRules opens a channel to the
+     * ARA-D applet right after SIM READY and blocks on it forever, so
+     * UiccProfile never reaches LOADED, no SubscriptionInfo records are
+     * created (subId -1 everywhere), the framework never sends the attach
+     * APN, and the modem stays "searching" with an invalid APN.
+     * Reply REQUEST_NOT_SUPPORTED ourselves so the privilege-rule loader
+     * falls back to PKCS#15/EF reads (SIM_IO, which the vendor supports).
+     */
+    if (request == 115 || request == 116 || request == 117) {
+        ALOGI("M3XRIL: chan req %d -> REQUEST_NOT_SUPPORTED (A6 has no channel API)",
+              request);
+        if (s_aosp_env != NULL && s_aosp_env->OnRequestComplete != NULL) {
+            s_aosp_env->OnRequestComplete(t, 6 /* RIL_E_REQUEST_NOT_SUPPORTED */, NULL, 0);
+        }
+        return;
+    }
+    /*
+     * RIL_REQUEST_SET_PREFERRED_NETWORK_TYPE (73) / GET_PREFERRED_NETWORK_TYPE (74).
+     *
+     * AOSP rild requests 73 right after every RADIO_POWER(on) / SIM ready.  The
+     * A6 vendor handler (requestSetPreferredNetworkType, mtk-ril.so 0x47b88)
+     * maps the AOSP value 9 (LTE/GSM/WCDMA) to "AT+ERAT=6,4" and sends it
+     * whenever the framework asks, even when the modem is already in that
+     * mode; the modem answers an ERAT write with a full PS detach + re-attach
+     * (+CGEV: NW PDN DEACT/NW DETACH -> +CGEV: ME PDN ACT 0 / +CEREG: 1).  On
+     * this modem the re-attach after ERAT never settles: the modem reports
+     * +CEREG: 1 + +PSBEARER: 4096,3 but AT+ECSQ returns 255,255,...,32767,-1
+     * (no serving-cell measurements) for the whole "registered" period, then
+     * 75-110 s later emits +CEREG: 4 + +PSBEARER: 0,0 (no +CGEV detach), camps
+     * on a 2G GSM cell of the wrong PLMN (46000) and never re-attaches to LTE
+     * until the modem is power-cycled (setprop ctl.restart rild).
+     * The modem's own power-on default already selects LTE (it self-attaches
+     * to 46011 LTE before rild sends a single request, with valid ECSQ), so
+     * answer 73/74 locally: the modality never changes and AT+ERAT is not
+     * written after boot.  (The vendor's only other use of the cached preferred
+     * type is requestGetPreferredNetworkType itself, so nothing stale leaks.)
+     */
+    if (request == 73 || request == 74) {
+        static int s_pref_net = 9; /* RILConstants NETWORK_MODE_LTE_GSM_WCDMA */
+        if (request == 73) {
+            if (data != NULL && datalen >= sizeof(int)) {
+                s_pref_net = *(const int*)data;
+            }
+            ALOGI("M3XRIL: req73 preferred network type=%d -> swallowed (no AT+ERAT)",
+                  s_pref_net);
+            if (s_aosp_env != NULL && s_aosp_env->OnRequestComplete != NULL) {
+                s_aosp_env->OnRequestComplete(t, 0, NULL, 0);
+            }
+        } else {
+            int v = s_pref_net;
+            ALOGI("M3XRIL: req74 preferred network type -> %d", v);
+            if (s_aosp_env != NULL && s_aosp_env->OnRequestComplete != NULL) {
+                s_aosp_env->OnRequestComplete(t, 0, &v, sizeof(v));
+            }
+        }
+        return;
+    }
     m3x_tok_set(t, request);
     m3x_rebind_at_channel_owner();
+    /*
+     * RIL_REQUEST_SET_INITIAL_ATTACH_APN (111): AOSP rild sends the 40-byte
+     * RIL_InitialAttachApn (apn, protocol, authtype, username, password), but
+     * A6 mtk-ril expects the MTK-extended layout with two extra trailing
+     * fields: char* operatorNumeric (+0x28) and int canHandleIms (+0x30).
+     * Reading past the AOSP buffer made it see garbage operatorNumeric, log
+     * "current SIM operator numeric is different from the parameter, skip
+     * setting attach APN" and fail with GENERIC_FAILURE, so the modem kept
+     * the invalid placeholder APN and never attached (endless +EAPN URCs).
+     * Append those two fields ourselves.
+     */
+    if (request == 27 && data != NULL && datalen == 7 * sizeof(void*)) {
+        /* AOSP Q (vendor version<=14) sends SETUP_DATA_CALL as 7 strings:
+         * [radioTech+2, profileId, apn, user, password, authType, protocol].
+         * A6's requestSetupDataCall accepts only 8 (or 17/18) params and
+         * otherwise rejects with GENERIC_FAILURE ("requestSetupData with
+         * incorrect parameters, requestParamNumber=7"). Append a duplicate
+         * of the protocol field to satisfy the count; the extra slot is not
+         * used by A6's 8-param path. */
+        const char** in27 = (const char**)data;
+        static const char* grown27[8];
+        for (int i = 0; i < 7; i++) grown27[i] = in27[i];
+        /* The framework asks for IPV6-only on ctlte (apns-conf protocol),
+         * but the attach bearer the modem already has on ctlte is IPV4V6 and
+         * AT+CGACT=1,1 for the IPV6-only CID fails with +CME ERROR: 3695.
+         * Ask for IPV4V6 so the vendor RIL can match/reuse the existing
+         * default bearer (or activate a dual-stack CID). */
+        if (in27[6] != NULL && strcmp(in27[6], "IPV6") == 0) {
+            ALOGI("M3XRIL: req27 protocol IPV6 -> IPV4V6 (match attach bearer)");
+            grown27[6] = "IPV4V6";
+        }
+        grown27[7] = grown27[6];
+        ALOGI("M3XRIL: req27 pad 7->8 apn=%s user=%s protocol=%s rat=%s",
+              in27[2] ? in27[2] : "(null)", in27[3] ? in27[3] : "(null)",
+              grown27[6] ? grown27[6] : "(null)", in27[0] ? in27[0] : "(null)");
+        data = (void*)grown27;
+        datalen = sizeof(grown27);
+    }
+    if (request == 111) {
+        struct aosp_iaa {
+            const char* apn;
+            const char* protocol;
+            int authtype;
+            int _pad;
+            const char* username;
+            const char* password;
+        };
+        struct mtk_iaa {
+            const char* apn;
+            const char* protocol;
+            int authtype;
+            int _pad;
+            const char* username;
+            const char* password;
+            const char* operatorNumeric;
+            int canHandleIms;
+            int _pad2;
+        };
+        static char s_opnum[PROP_VALUE_MAX];
+        struct mtk_iaa out;
+        memset(&out, 0, sizeof(out));
+        /* The AOSP 40-byte layout is an exact prefix of the MTK layout, so a
+         * byte copy is both simplest and immune to optimizer dead-store
+         * elimination seen with field-by-field assignment here. */
+        if (data != NULL && datalen >= 40) {
+            memcpy(&out, data, 40);
+        }
+        s_opnum[0] = 0;
+        __system_property_get("gsm.sim.operator.numeric", s_opnum);
+        /* A6 dereferences username/password unconditionally (ldrb [x1]);
+         * framework passes NULL for empty fields -> feed empty strings. */
+        if (out.username == NULL) out.username = "";
+        if (out.password == NULL) out.password = "";
+        out.operatorNumeric = s_opnum;
+        out.canHandleIms = 1;
+        ALOGI("M3XRIL: req111 aosp(%zu) -> mtk(%zu) apn=%s proto=%s op=%s",
+              datalen, sizeof(out), out.apn ? out.apn : "(null)",
+              out.protocol ? out.protocol : "(null)", s_opnum);
+        data = &out;
+        datalen = sizeof(out);
+    }
     if (s_vendor_funcs != NULL && s_vendor_funcs->onRequest != NULL) {
         s_vendor_funcs->onRequest(request, data, datalen, t);
     }
@@ -721,7 +863,8 @@ static void m3x_take_at_override(void) {
     strncpy(s_at_override, b, sizeof(s_at_override) - 1);
     s_at_override[sizeof(s_at_override) - 1] = 0;
     s_at_override_pending = 1;
-    ALOGI("M3XRIL: ATOVR queued cmd=\"%.120s\"", s_at_override);
+    ALOGI("M3XRIL: ATOVR queued cmd=\"%.120s\" tid=%lu", s_at_override,
+          (unsigned long)pthread_self());
 }
 static long long m3x_now_ns(void) {
     struct timespec ts;
@@ -808,12 +951,14 @@ int at_send_command_singleline(const char* command, const char* responsePrefix,
     static int s_ovr_this_call = 0;
     s_ovr_this_call = 0;
     if (s_at_override_pending == 0) m3x_take_at_override();
-    if (s_at_override_pending && command != NULL && strcmp(command, "AT+ECSQ") == 0) {
+    if (s_at_override_pending && command != NULL &&
+        (strcmp(command, "AT+ECSQ") == 0 || strcmp(command, "AT+CREG?") == 0)) {
         command = s_at_override;
         responsePrefix = "+";
         s_at_override_pending = 0;
         s_ovr_this_call = 1;
-        ALOGI("M3XRIL: ATOVR issuing cmd=\"%.120s\"", command);
+        ALOGI("M3XRIL: ATOVR issuing cmd=\"%.120s\" tid=%lu", command,
+              (unsigned long)pthread_self());
     }
     int ret = real ? real(command, responsePrefix, pp_outResponse, channelCtx) : -99;
     s_last_at_ns = m3x_now_ns();
@@ -868,6 +1013,49 @@ int at_send_command(const char* command, void** pp_outResponse, void* channelCtx
     return ret;
 }
 
+/*
+ * mtk-ril's isRequestTokFromMAL_EpdgHo() calls getRequestTokID(token), which
+ * expects the vendor rild's RequestInfo layout (token -> [0] -> int id) while
+ * AOSP's RIL_Token starts with an int serial, so dereferencing it crashes
+ * requestSetupDataCall.  We never originate MAL-internal tokens (id 0x3e9),
+ * so short-circuit the accessor to -1.
+ */
+static int m3x_getRequestTokID_stub(void* token) {
+    (void)token;
+    return -1;
+}
+
+/*
+ * requestSetupDataCall -> getImsParamInfo -> mal_get_ims_para_info() sends a
+ * MAL mailbox request via mdfx_conn_send_recv() and blocks forever waiting
+ * for a reply the A6 mtkmal daemon never delivers (same class of deadlock as
+ * mal_nw_set_data_state).  Behave like an IMS-less device: report success
+ * without touching the caller's config, which is exactly what
+ * getImsParamInfo returns when isImsSupport() is false.
+ */
+static int m3x_mal_get_ims_para_info_stub(int profileId, void* out) {
+    (void)profileId;
+    (void)out;
+    ALOGI("M3XRIL: mal_get_ims_para_info stub -> 0 (no MAL round-trip)");
+    return 0;
+}
+
+/*
+ * After a data call response (success or error) mtk-ril hands the decoded
+ * response to libmal via mal_setup_data_call_resp(); libmal then opens an
+ * MFI socket to MAL-Daemon and calls mdfx_conn_send_recv(), which blocks
+ * forever when the daemon does not answer.  That call runs on the vendor's
+ * RIL request dispatcher thread, so every later RIL request (OPERATOR,
+ * registration polls, etc.) stalls behind it and the framework freezes with
+ * "Unknown network".  MAL only needs this for IMS/epdg, which we do not use;
+ * report success immediately.
+ */
+static int m3x_mal_setup_data_call_resp_stub(void* resp) {
+    (void)resp;
+    ALOGI("M3XRIL: mal_setup_data_call_resp stub -> 0 (no MAL round-trip)");
+    return 0;
+}
+
 const struct RIL_RadioFunctions* RIL_Init(const struct RIL_Env* env, int argc, char** argv) {
     static void* handle = NULL;
     typedef const struct RIL_RadioFunctions* (*ril_init_socket_fn)(
@@ -885,10 +1073,22 @@ const struct RIL_RadioFunctions* RIL_Init(const struct RIL_Env* env, int argc, c
         /* libmal is in mtk-ril's own dependency group, so PLT lookups for its
          * symbols never reach this shim's global definitions - patch the GOT
          * slots explicitly. */
+        m3x_patch_got("mtk-ril.so", "getRequestTokID", (void*)m3x_getRequestTokID_stub);
+        m3x_patch_got("mtk-ril.so", "mal_get_ims_para_info", (void*)m3x_mal_get_ims_para_info_stub);
+        m3x_patch_got("mtk-ril.so", "mal_setup_data_call_resp", (void*)m3x_mal_setup_data_call_resp_stub);
         m3x_patch_got("mtk-ril.so", "mal_nw_set_data_state", (void*)mal_nw_set_data_state);
         m3x_patch_got("mtk-ril.so", "at_send_command_singleline", (void*)at_send_command_singleline);
         m3x_patch_got("mtk-ril.so", "RIL_onUnsolicitedResponseSocket", (void*)shim_onUnsolSocket);
         m3x_patch_got("mtk-ril.so", "at_send_command", (void*)at_send_command);
+        /* Some vendor code paths (e.g. requestSetupDataCallOverIPv6's error
+         * path) call the imported RIL_onRequestComplete() directly instead of
+         * env->OnRequestComplete.  That import resolves to librilmtk.so's own
+         * RIL implementation, which has no AOSP token table and prints
+         * "RIL_onRequestComplete: invalid RIL_Token", dropping the response on
+         * the floor (framework's DcActivatingState then waits forever because
+         * our token lookup doesn't know about it).  Route it through our
+         * wrapper so every completion reaches AOSP rild. */
+        m3x_patch_got("mtk-ril.so", "RIL_onRequestComplete", (void*)shim_onRequestComplete);
     }
 
     init_fn = (ril_init_socket_fn)dlsym(handle, "RIL_InitSocket");
@@ -938,7 +1138,6 @@ const struct RIL_RadioFunctions* RIL_Init(const struct RIL_Env* env, int argc, c
         get_radio_state_fn getState = (get_radio_state_fn)dlsym(handle, "getRadioState");
         if (getState != NULL) {
             int waited = 0;
-            int last = -100;
             int st = getState(0);
             if (s_last_at_ns == 0) s_last_at_ns = m3x_now_ns();
             /*

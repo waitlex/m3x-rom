@@ -1184,3 +1184,39 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
   - `/data/system/storage.xml` 里残留 4 条旧 VolumeRecord（history，无对应卷、不会再提示，无害）；
   - 亮度节点 154、`m3xbl` keepalive `running`，系统正常。
 - 备注：外置 SD 卡（msdc1，`mmcblk1`，fstab 行 `voldmanaged=sdcard1:auto`）保持可用；未插卡所以当前无 mmcblk1。
+
+### 20:06–20:30 轮：req73/74 本地应答 + 持久化新 shim（recovery 刷 p29）；掉网仍在（无 ERAT 也掉）
+
+- **/system 写入的教训（重要）**：系统运行时 `mount -o rw,remount /` 后写 `/system/vendor/lib64/libm3xrilshim.so`
+  只落在 page cache（当次 rild 能加载，`drop_caches`/重启后回滚，且 e2fsck 会报 group/bitmap 计数不一致）。
+  20:06 那轮用运行时 remount 部署的新 shim 在 20:09 重启后即丢失（rild 仍跑旧 so）。持久化必须走
+  `adb reboot recovery` → 等 `adb get-state == recovery` → `mount -t ext4 /dev/block/mmcblk0p29 /tmp/p29` →
+  `cp` 到 `/tmp/p29/system/vendor/lib64/libm3xrilshim.so` → `md5sum`/`sync` → `umount /tmp/p29` → `adb reboot`。
+- **构建**：`aarch64-linux-android29-clang -shared -fPIC -O1 -Wall -Wno-unused-parameter -I/tmp/m3x-shim/include`
+  （必须 `-O1`，`-O2` 曾整块消掉 req111 的栈上赋值）。本轮 `-O1` 产物 26520 B，md5 `cd999541d46d51c7224664c9f5cc33b1`，
+  已写入 p29 并在重启后确认 md5 一致。
+- **本轮 shim 改动**（`m3x_onRequest`）：
+  - `request 73/74`（`SET/GET_PREFERRED_NETWORK_TYPE`）本地应答：记录框架下发的 preferred type（实测每次
+    开机为 9 = LTE/GSM/WCDMA），回 success；`74` 回缓存值。**不再把 AT+ERAT 交给 vendor**。
+  - 清理：删 `if (0 && req==1…)` 死代码块、未用变量 `last`/`syment`，`-Wall` 0 warning。
+- **冷启动验证（新 shim 生效）**：20:21:33 `M3XRIL: req73 preferred network type=9 -> swallowed (no AT+ERAT)`，
+  全日志无 `AT+ERAT`；`gsm.network.type=LTE`、`gsm.operator.numeric=46011`、`mDataRegState=0(IN_SERVICE)`。
+- **但照样掉网（推翻“ERAT 是根因”）**：20:21 注册→`+CEREG: 1,"7508","076AA800",7`、`+PSBEARER: 4096,3`；
+  之后 `+ECSQ` 全程 `255,255,…,32767,-1`；**20:23:02.625** `+CREG: 0,"2855","00001C7A"` + `+CGREG: 4` +
+  `+PSBEARER: 0,0`（无 `+CGEV`、无 `+CEER`，静默掉网）→ 回落 GSM 46000 卡住。即不写 ERAT 时也在 attach 后
+  ~1.5–2.5 分钟掉网，之前“ERAT→75–110 s→掉网”只是时间巧合。
+- **打开移动数据后的新进展**：`settings put global mobile_data 1` 重启后，20:25:49 框架发出 `SETUP_DATA_CALL`
+  → shim `req27` 7→8 补齐 + `IPV6→IPV4V6` → 成功：`cause=0 linkStatus=2 ifname=ccmni0 10.2.93.136/8`，
+  `DnsAddresses 202.96.128.86/202.96.134.133/240e:1f:1::1/240e:1f:1::33`，
+  `dumpsys connectivity`: `Active default network: 100`、`MOBILE[LTE] CONNECTED`、`Routes 0.0.0.0/0 -> 10.2.93.136 ccmni0`，
+  `ip rule` 表 `ccmni0` 路由就位（说明数据面框架侧已通）。
+  **但 `ccmni0` RX=0（TX 175 包全无回包）**：ping/`nc` 全 100% 丢包；且 20:27:24.897 再次静默掉网
+  （`+CREG: 0,"2855","00001C78"`、`+CGREG: 4`、`+PSBEARER: 0,0`，此时数据连接已建立仍掉）。
+- **当前设备状态**：shim = `cd999541…`（持久）；网络 searching/46000，需重启（或后续修复）才能重新 attach。
+- **下一步线索**：
+  1. 数据面 RX=0 先查 ccmni 驱动/数据通道：`AT+CGPADDR` 回 `10.2.93.136` 但 `AT+CGCONTRDP` 的 local_address 字段为空、
+     `AT+CGDATA="M-CCMNI",0,1` 返回 OK、`AT+CGACT?`/`AT+CGATT?` 待用 ATOVR 再确认；dmesg 有
+     `ccmni_debug_file_init:create /proc/ccmni fail`。
+  2. 掉网是 PS 层面无原因下发的（无 CGEV/CEER），怀疑与 LTE RF/测量异常（attach 后 ECSQ 恒 255/99）或网络侧
+     鉴权/策略有关；掉网后 modem 落 GSM 46000 卡死需找阻止方式（如禁 GSM / 仅 LTE）。
+  3. 可用 ATOVR：`echo 'AT+CGACT?' > /data/local/tmp/m3x_at`（替换下一次 AT+ECSQ，日志看 `ATRSP   line=`）。
