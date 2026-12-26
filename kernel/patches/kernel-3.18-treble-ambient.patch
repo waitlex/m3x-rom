@@ -15579,10 +15579,10 @@ index d106ff8..f4f3f5b 100644
  					    ("kernel:the backlight hw mode is LCM.\n");
 diff --git a/drivers/misc/mediatek/leds/mt6757/lm36272.c b/drivers/misc/mediatek/leds/mt6757/lm36272.c
 new file mode 100644
-index 0000000..2281c58
+index 0000000..3619fa8
 --- /dev/null
 +++ b/drivers/misc/mediatek/leds/mt6757/lm36272.c
-@@ -0,0 +1,237 @@
+@@ -0,0 +1,241 @@
 +/*
 + * TI LM36272 backlight driver for Meizu M3X (MT6757).
 + *
@@ -15716,10 +15716,14 @@ index 0000000..2281c58
 +		return;
 +
 +	mutex_lock(&lm36272_lock);
-+	/* BL_EN = 0 -> boost + current sinks standby, synchronously with the
-+	 * panel off.  lm36272_last_code=0 makes a later brightness=0 call a
-+	 * no-op and a brightness>0 call re-enable 0x13. */
-+	ret = lm36272_write_byte(client, LM36272_REG_BL_EN, LM36272_BL_DISABLE);
++	/* Clear the 11-bit brightness code first, then BL_EN=0 (boost +
++	 * current sinks standby).  lm36272_last_code=0 makes a later
++	 * brightness=0 call a no-op and a brightness>0 call re-enable 0x13. */
++	ret = lm36272_write_byte(client, LM36272_REG_BL_LSB, 0);
++	if (!ret)
++		ret = lm36272_write_byte(client, LM36272_REG_BL_MSB, 0);
++	if (!ret)
++		ret = lm36272_write_byte(client, LM36272_REG_BL_EN, LM36272_BL_DISABLE);
 +	if (!ret)
 +		lm36272_last_code = 0;
 +	mutex_unlock(&lm36272_lock);
@@ -15841,3 +15845,28 @@ index 0000000..cafd462
 +void lm36272_screen_on(void);
 +
 +#endif /* _LINUX_LM36272_H */
+diff --git a/drivers/misc/mediatek/video/mt6757/videox/primary_display.c b/drivers/misc/mediatek/video/mt6757/videox/primary_display.c
+index 577b7cc..2dab67e 100644
+--- a/drivers/misc/mediatek/video/mt6757/videox/primary_display.c
++++ b/drivers/misc/mediatek/video/mt6757/videox/primary_display.c
+@@ -24,6 +24,7 @@
+ #include <linux/of_irq.h>
+ #include <linux/slab.h>
+ #include <linux/switch.h>
++#include <linux/lm36272.h>
+ #include "mt_idle.h"
+ #include "mt_spm.h"	/* for sodi reg addr define */
+ #include "mt_spm_idle.h"
+@@ -3972,6 +3973,12 @@ int primary_display_suspend(void)
+ {
+ 	DISP_STATUS ret = DISP_STATUS_OK;
+ 
++	/* k347: cut the TI LM36272 backlight (BL_EN=0) at suspend entry,
++	 * before dpmgr_path_stop() stops the DSI video stream.  k346 cut at
++	 * lcm_suspend(), which still left the panel-blank -> lcm_suspend
++	 * window lit.  Idempotent: lcm_suspend cuts again. */
++	lm36272_screen_off();
++
+ 	DISPCHECK("primary_display_suspend begin\n");
+ 	MMProfileLogEx(ddp_mmp_get_events()->primary_suspend, MMProfileFlagStart, 0, 0);
+ 	primary_display_idlemgr_kick(__func__, 1);
