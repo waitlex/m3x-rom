@@ -550,6 +550,33 @@ static void shim_onRequestComplete(void* t, int e, void* response, size_t respon
         responselen = 24;
         ALOGI("M3XRIL: OPFIX wrapped single operator string");
     }
+    /*
+     * SIGNAL_STRENGTH (req 19): mtk-ril (MTK A6, Android 8.1 base) returns a
+     * 68-byte (17 int) RIL signal-strength array; Q's libril
+     * radio::getSignalStrengthResponse() only accepts sizeof(RIL_SignalStrength_v10)
+     * (56 B, 14 int) or v8 and otherwise replies INVALID_RESPONSE, so the
+     * framework never sees any signal (mLte rsrp=INT_MAX, status bar 0 bars).
+     * The vendor layout is v10 (gw 2 + cdma 2 + evdo 3 + lte 6 + tdscdma 1 =
+     * 14 ints: int0-1 gw{ss,ber}, 2-3 cdma{dbm,ecio}, 4-6 evdo{dbm,ecio,snr},
+     * 7 lte.ss, 8 lte.rsrp, 9 lte.rsrq, 10 lte.rssnr, 11 lte.cqi,
+     * 12 lte.timingAdvance, 13 tdscdma.rscp) with MTK extras appended.
+     * Log the raw 17 ints for the first few calls and trim to v10.
+     */
+    int ssfix[14] __attribute__((aligned(16)));
+    if (req == 19 && e == 0 && response != NULL && responselen == 68) {
+        const int* iv = (const int*)response;
+        static int ssdump = 0;
+        if (ssdump < 6) {
+            ssdump++;
+            ALOGI("M3XRIL: SSRAW17 %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",
+                  iv[0], iv[1], iv[2], iv[3], iv[4], iv[5], iv[6], iv[7], iv[8],
+                  iv[9], iv[10], iv[11], iv[12], iv[13], iv[14], iv[15], iv[16]);
+        }
+        for (int i = 0; i < 14; i++) ssfix[i] = iv[i];
+        resp = ssfix;
+        responselen = sizeof(ssfix);
+        if (ssdump <= 6) ALOGI("M3XRIL: SSFIX trimmed 68->56");
+    }
     if (s_aosp_env != NULL && s_aosp_env->OnRequestComplete != NULL) {
         s_aosp_env->OnRequestComplete(t, e, resp, responselen);
     }

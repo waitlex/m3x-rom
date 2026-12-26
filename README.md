@@ -1283,3 +1283,21 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
   2. 框架信号强度 `mSignalStrength` 里 LTE 字段全为无效（`mLte rsrp=2147483647 level=0`）→ 状态栏信号格 0 格（显示 LTE + 空三角）；
      rild 对 `RIL_REQUEST_SIGNAL_STRENGTH(19)` 回了 len=68 的响应但框架解析出无效值，待在 shim 里核对/修正响应格式；
   3. 掉网后 modem 卡在 GSM 46000 无自恢复（现在不掉所以未触发，AT+COPS=0 可救）。
+
+#### 22:00–22:10 补充：状态栏信号格修复（SIGNAL_STRENGTH 响应 68B→56B）
+
+- 现象：虽然 LTE 已注册且数据可用，框架 `dumpsys telephony.registry` 的 `mSignalStrength` 里
+  `mLte rsrp=2147483647 rsrq=2147483647 rssnr=2147483647 cqi=2147483647 level=0` → 状态栏只有空三角（0 格）。
+- 根因：mtk-ril 对 `RIL_REQUEST_SIGNAL_STRENGTH(19)` 回的是 68 字节（17 个 int，MTK A6 布局）的强度数组；
+  Q 的 libril（`/system/vendor/lib64/libril.so` 的 `radio::getSignalStrengthResponse`，源码
+  `hardware/ril/libril/ril_service.cpp`）只接受 `sizeof(RIL_SignalStrength_v10)`（56 B，14 int）或 v8 的 52 B，
+  其它长度直接 `RLOGE("getSignalStrengthResponse: Invalid response")` + `RadioError::INVALID_RESPONSE`。
+  反汇编确认 v10 布局：int0-1 gw{ss,ber}、int2-3 cdma{dbm,ecio}、int4-6 evdo{dbm,ecio,snr}、
+  int7 lte.ss、int8 lte.rsrp、int9 lte.rsrq、int10 lte.rssnr、int11 lte.cqi、int12 lte.timingAdvance、
+  int13 tdscdma.rscp；libril 会把 rsrp/rsrq 取相反数（74→-74）。
+- 修复（shim）：`shim_onRequestComplete` 里 req==19 && len==68 时，先打日志 `M3XRIL: SSRAW17 <17 个 int>`，
+  再拷贝前 14 个 int 成 56 字节 v10 数组交给 AOSP env（`M3XRIL: SSFIX trimmed 68->56`）。
+  新 shim 27848 B，md5 `1a6e857099cc5b11f14198e3e5a564e5`（recovery 写 p29，重启后设备 md5 一致）。
+- 原始 17 int 样本：`0 67 -1 -1 -1 -1 -1 99 74 7 237 2147483647 2147483647 2147483647 2147483647 2147483647 2147483647`
+  → 裁成 v10 后框架：`mLte rsrp=-74 rsrq=-7 rssnr=237 cqi=2147483647 level=4`；截图确认状态栏
+  「46011 — 中国电信 + LTE + 满格三角」；22:07 复查仍 `LTE/46011`、`mDataConnectionState=2`、ping 0% loss。
