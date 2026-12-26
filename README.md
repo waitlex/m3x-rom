@@ -911,3 +911,34 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
 - 待肉眼确认：锁屏→唤醒后画面是否恢复（帧缓冲一直正常，软件侧无法证明面板点亮）。
 - 遗留：k336 的「全黑无泛光」目标回归（已让位于显示正常）；日后若要兼得，需重做面板
   上电/DSI 时序而非简单断电。
+
+### 12-26 10:28 轮（k340）：只切 LCD 偏压（ENP/ENN）修锁屏泛光，保留 VDDI18/面板寄存器
+
+- 思路：k336 失败在于把 VDDI18（GPIO61）和 RST 也一并切断，FT8716 冷上电丢寄存器，
+  resume 推表无法恢复；k335 泛光则来自锁屏睡眠后 ENP/ENN 偏压（±5.5V）与 VDDI18 仍在。
+  改为 **suspend 只拉低 ENP/ENN 偏压，VDDI18 与 RST 不动**，面板数字状态保留；
+  resume 只需重新使能偏压 + 常规 `lcm_slpout`（0x11 + 120ms）+ `lcm_dispon`（0x29）。
+- 修改（kernel-318 commit `b7c7ba6`，`#define BIAS_OFF_SUSPEND`）：
+  - 新增 `lcm_bias_switch(enable)`：enable=0 → `set_gpio_lcd_bias_enn(0)` +5ms +
+    `set_gpio_lcd_bias_enp(0)` +5ms；enable=1 → `set_gpio_lcd_bias_enp(1)` +5ms +
+    `set_gpio_lcd_bias_enn(1)` +10ms（GPIO17/18，经 `ddp_dsi` 的 ENP/ENN setter）。
+  - `lcm_suspend()`：`push_table(lcm_dispoff)` 之后 `lcm_bias_switch(0)`；
+    `lcm_resume()`：`lcm_bias_switch(1)` 之后再推 `lcm_slpout` 尾表 + `lcm_dispon`。
+  - `lcm_power_switch()` 未删（`lcm_init` 仍用）；补丁 ft8716 文件 hunk 行数 538→561 已校验。
+- CI：run `51883163505` success（约 5 分钟，kernel-out 提交 `9358e6c`）；`Image.gz-dtb`
+  7581535B md5 `828b6acb5caef8221d16688d46e6935c`（blob `5adcf63bd9a54ad9477e81138bf1908d4dbd0e6d`）。
+- 打包：沿用 `pack_k339.py` → kernel 7581535B md5 `1bf6ceb52c0f8c75518099e7dfa2d680`
+  （含 `lcm_bias_switch` 符号与 k338 NULL 保护）；`boot-k340.img` 8017408B
+  md5 `be11814d3a99ea052b167cf4c6eef52f`（k338 头 + k337 ramdisk `88f81ab7…`）。
+- 刷入：recovery dd p25，回读前 8017408B md5 一致；`uname` = `3.18.31+ #1 SMP PREEMPT
+  Sat Dec 26 02:25:23 UTC 2026`。
+- 验证（k340 实机）：
+  - 开机 `Display ON`、pins 17/18/61 = `01111110`（高）；`lcd-backlight=1`（用户把
+    `screen_brightness` 設为最低 1，keepalive 同步 1，不是故障）。
+  - 锁屏 `input keyevent 26` → `Dozing / Display OFF / lcd-backlight=0`，pins
+    **17/18 = `01001110`（低），61 仍 `01111110`（高）**，dmesg `[LCM]lcm_bias_switch enable = 0`。
+  - 唤醒 → `Awake / ON`，pins 17/18 回 `01111110`，`[LCM]lcm_bias_switch enable = 1`，
+    `lcd-backlight=1`；第二轮锁屏/唤醒同样切换；uptime 连续（44.57→70.70→101.46s），
+    `Kernel panic|Internal error` 计数 0，截屏为正常锁屏界面。
+- 待肉眼确认：陌生环境锁屏应与 k336 一样全黑无泛光；唤醒后画面应正常显示（k340 未断
+  VDDI18/RST，理论上不会复现 k336 的黑屏）。若唤醒黑屏，下一步改为 resume 重推全量表或加长上电延时。
