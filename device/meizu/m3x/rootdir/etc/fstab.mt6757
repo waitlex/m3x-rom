@@ -37,7 +37,9 @@
 /dev/block/platform/mtk-msdc.0/11230000.msdc0/by-name/md1arm7 /md1arm7 emmc defaults defaults
 /dev/block/platform/mtk-msdc.0/11230000.msdc0/by-name/md3img /md3img emmc defaults defaults
 
-# External storage (MTK msdc0 internal + msdc1 sdcard + usb otg)
-/devices/mtk-msdc.0/11230000.msdc0* auto vfat defaults voldmanaged=sdcard0:auto
+# External storage (msdc1 sdcard + usb otg)
+# NOTE: msdc0* must NOT be voldmanaged: msdc0 is the internal eMMC (mmcblk0),
+# AOSP vold treats every major-179 MMC disk as an SD card and exposes all 32
+# internal partitions as unmountable public volumes ("SD card issue").
 /devices/mtk-msdc.0/11240000.msdc1* auto auto defaults voldmanaged=sdcard1:auto,encryptable=userdata
 /devices/11270000.usb3_xhci* auto vfat defaults voldmanaged=usbotg:auto
