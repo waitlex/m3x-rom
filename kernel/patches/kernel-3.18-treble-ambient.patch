@@ -68,13 +68,14 @@ index 00000000..9b229768
 +
 diff --git a/drivers/misc/mediatek/lcm/ft8716_fhd_vdo_sharp/ft8716_fhd_vdo_sharp.c b/drivers/misc/mediatek/lcm/ft8716_fhd_vdo_sharp/ft8716_fhd_vdo_sharp.c
 new file mode 100644
-index 00000000..dcd60003
+index 0000000..a90d42b
 --- /dev/null
 +++ b/drivers/misc/mediatek/lcm/ft8716_fhd_vdo_sharp/ft8716_fhd_vdo_sharp.c
-@@ -0,0 +1,561 @@
+@@ -0,0 +1,572 @@
 +#ifndef BUILD_LK
 +#include <linux/string.h>
 +#include <linux/kernel.h>
++#include <linux/lm36272.h>
 +#endif
 +#include "lcm_drv.h"
 +
@@ -554,6 +555,12 @@ index 00000000..dcd60003
 +#ifdef  BIAS_OFF_SUSPEND
 +	lcm_bias_switch(0);
 +#endif
++	/* k345: cut TI LM36272 BL_EN right here (panel off) instead of waiting
++	 * for Android's screen_off brightness=0 callback (~1s later), which
++	 * left a short dark-screen glow on lock. */
++#ifndef BUILD_LK
++	lm36272_screen_off();
++#endif
 +}
 +
 +static void lcm_resume(void)
@@ -563,6 +570,10 @@ index 00000000..dcd60003
 +#endif
 +	push_table(lcm_slpout, sizeof(lcm_slpout)/sizeof(struct LCM_setting_table),1);
 +	push_table(lcm_dispon, sizeof(lcm_dispon)/sizeof(struct LCM_setting_table), 1);
++	/* k345: restore the last non-zero LM36272 level with BL_EN=0x13. */
++#ifndef BUILD_LK
++	lm36272_screen_on();
++#endif
 +}
 +
 +#if 1 /* defined but not used */
@@ -15567,10 +15578,10 @@ index d106ff8..f4f3f5b 100644
  					    ("kernel:the backlight hw mode is LCM.\n");
 diff --git a/drivers/misc/mediatek/leds/mt6757/lm36272.c b/drivers/misc/mediatek/leds/mt6757/lm36272.c
 new file mode 100644
-index 0000000..c92fb26
+index 0000000..2281c58
 --- /dev/null
 +++ b/drivers/misc/mediatek/leds/mt6757/lm36272.c
-@@ -0,0 +1,171 @@
+@@ -0,0 +1,237 @@
 +/*
 + * TI LM36272 backlight driver for Meizu M3X (MT6757).
 + *
@@ -15598,6 +15609,7 @@ index 0000000..c92fb26
 +
 +static struct i2c_client *lm36272_client;
 +static int lm36272_last_code = -1;
++static int lm36272_level; /* last non-zero user brightness (0..255) */
 +static DEFINE_MUTEX(lm36272_lock);
 +
 +static int lm36272_write_byte(struct i2c_client *client, u8 reg, u8 val)
@@ -15661,6 +15673,10 @@ index 0000000..c92fb26
 +	code = lm36272_map_brightness(level);
 +
 +	mutex_lock(&lm36272_lock);
++	/* Keep the last non-zero target so screen_on() can restore it even
++	 * after Android's screen_off brightness=0 (which must not erase it). */
++	if (level > 0)
++		lm36272_level = level;
 +	if (lm36272_last_code == code) {
 +		mutex_unlock(&lm36272_lock);
 +		return 0;
@@ -15690,11 +15706,72 @@ index 0000000..c92fb26
 +	return ret;
 +}
 +
++void lm36272_screen_off(void)
++{
++	struct i2c_client *client = lm36272_client;
++	int ret = 0;
++
++	if (!client)
++		return;
++
++	mutex_lock(&lm36272_lock);
++	/* BL_EN = 0 -> boost + current sinks standby, synchronously with the
++	 * panel off.  lm36272_last_code=0 makes a later brightness=0 call a
++	 * no-op and a brightness>0 call re-enable 0x13. */
++	ret = lm36272_write_byte(client, LM36272_REG_BL_EN, LM36272_BL_DISABLE);
++	if (!ret)
++		lm36272_last_code = 0;
++	mutex_unlock(&lm36272_lock);
++
++	if (ret)
++		pr_err("[LM36272] screen off: BL_EN=0 failed: %d\n", ret);
++	else
++		pr_info("[LM36272] screen off: BL_EN=0 (keep level %d)\n",
++			lm36272_level);
++}
++
++void lm36272_screen_on(void)
++{
++	struct i2c_client *client = lm36272_client;
++	int code, ret = 0;
++
++	if (!client)
++		return;
++
++	mutex_lock(&lm36272_lock);
++	code = lm36272_map_brightness(lm36272_level);
++	if (code > 0) {
++		ret = lm36272_write_byte(client, LM36272_REG_BL_LSB, code & 0x07);
++		if (!ret)
++			ret = lm36272_write_byte(client, LM36272_REG_BL_MSB,
++						 (code >> 3) & 0xff);
++		if (!ret)
++			ret = lm36272_write_byte(client, LM36272_REG_BL_EN,
++						 LM36272_BL_ENABLE);
++		if (!ret)
++			lm36272_last_code = code;
++	} else {
++		ret = lm36272_write_byte(client, LM36272_REG_BL_EN,
++					 LM36272_BL_DISABLE);
++		if (!ret)
++			lm36272_last_code = 0;
++	}
++	mutex_unlock(&lm36272_lock);
++
++	if (ret)
++		pr_err("[LM36272] screen on: restore level %d (code %d) failed: %d\n",
++		       lm36272_level, code, ret);
++	else
++		pr_info("[LM36272] screen on: restore level %d (code %d)\n",
++			lm36272_level, code);
++}
++
 +static int lm36272_probe(struct i2c_client *client,
 +			 const struct i2c_device_id *id)
 +{
 +	lm36272_client = client;
 +	lm36272_last_code = -1;
++	lm36272_level = 0;
 +	pr_info("[LM36272] probed at i2c0 addr 0x%02x\n", client->addr);
 +	return 0;
 +}
@@ -15744,10 +15821,10 @@ index 0000000..c92fb26
 +MODULE_LICENSE("GPL");
 diff --git a/include/linux/lm36272.h b/include/linux/lm36272.h
 new file mode 100644
-index 0000000..322e97f
+index 0000000..cafd462
 --- /dev/null
 +++ b/include/linux/lm36272.h
-@@ -0,0 +1,10 @@
+@@ -0,0 +1,15 @@
 +#ifndef _LINUX_LM36272_H
 +#define _LINUX_LM36272_H
 +
@@ -15756,5 +15833,10 @@ index 0000000..322e97f
 + * Level is 0..255 (0 turns the backlight boost and current sinks off).
 + */
 +int lm36272_set_brightness(int level, int div);
++
++/* Panel suspend/resume hooks: write BL_EN (reg 0x08) = 0x00 / restore the
++ * last non-zero level with 0x13 directly from the LCM suspend/resume path. */
++void lm36272_screen_off(void);
++void lm36272_screen_on(void);
 +
 +#endif /* _LINUX_LM36272_H */
