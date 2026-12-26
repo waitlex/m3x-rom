@@ -15429,7 +15429,7 @@ diff --git a/sound/soc/mediatek/codec/mt6351/mt_soc_codec_6351.c b/sound/soc/med
  		/*Ana_Log_Print();*/
  		SavePowerState();
 diff --git a/drivers/misc/mediatek/video/common/aal20/ddp_pwm.c b/drivers/misc/mediatek/video/common/aal20/ddp_pwm.c
-index 675fe68..969ecb6 100644
+index 675fe68..ab7460d 100644
 --- a/drivers/misc/mediatek/video/common/aal20/ddp_pwm.c
 +++ b/drivers/misc/mediatek/video/common/aal20/ddp_pwm.c
 @@ -422,6 +422,18 @@ int disp_pwm_set_backlight_cmdq(disp_pwm_id_t id, int level_1024, void *cmdq)
@@ -15451,7 +15451,7 @@ index 675fe68..969ecb6 100644
  	} else {
  		g_pwm_duplicate_count = (g_pwm_duplicate_count + 1) & 63;
  	}
-@@ -466,26 +478,41 @@ static int ddp_pwm_power_off(DISP_MODULE_ENUM module, void *handle)
+@@ -466,26 +478,42 @@ static int ddp_pwm_power_off(DISP_MODULE_ENUM module, void *handle)
  	int ret = -1;
  
  	PWM_MSG("ddp_pwm_power_off: %d\n", module);
@@ -15505,6 +15505,7 @@ index 675fe68..969ecb6 100644
 -		disp_pwm_clksource_disable(pwm_src);
 +	(void)pwm_src;
 +	(void)pwm_div;
++	(void)ret;
  
  	return 0;
  }
