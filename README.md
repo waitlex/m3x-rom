@@ -1220,3 +1220,38 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
   2. 掉网是 PS 层面无原因下发的（无 CGEV/CEER），怀疑与 LTE RF/测量异常（attach 后 ECSQ 恒 255/99）或网络侧
      鉴权/策略有关；掉网后 modem 落 GSM 46000 卡死需找阻止方式（如禁 GSM / 仅 LTE）。
   3. 可用 ATOVR：`echo 'AT+CGACT?' > /data/local/tmp/m3x_at`（替换下一次 AT+ECSQ，日志看 `ATRSP   line=`）。
+
+### 20:31–20:53 轮：WiFi 修复（wmt_launcher 服务缺失 + wpa_supplicant CFI 崩溃），已连上「闪电旋风劈」
+
+- 症状：`svc wifi enable` 后 HAL 立刻报 `Failed to write driver state control param: I/O error` /
+  `Failed to load WiFi driver` / `Wifi HAL start failed`，WifiController 退回 StaDisabledState，无 wlan0。
+- **根因 1：没有 wmt_launcher 守护进程**。内核 dmesg 显示 `WMT-CORE: no hif info!` → `opfunc_pwr_on fail` →
+  `wifi@1.0-servic: WIFI_write: WMT turn on WIFI fail!`。stock（ramdisk `init.connectivity.rc`）有两个 WMT 服务：
+  `wmt_loader`（`on init`，oneshot，注册 WMT/WLAN/BT/GPS/FM 字符设备）+ `wmt_launcher -p /system/etc/firmware/`
+  （user system，守护进程：打开 /dev/stpwmt → `WMT_unlocked_ioctl` 设置 hif info → 下载 ROMv2_lm patch → CONSYS 上电）。
+  我们的 rc 只有 `mtk_wmt_patch`（boot_completed 后跑一次 wmt_loader），缺 wmt_launcher；手动以 root 起 wmt_launcher
+  后 dmesg 出现 `wmt_lib_set_hif:new hifType: 2`、`patch dwn ... ok`、`OPID(3) type(9) ok`，WiFi 驱动立即可加载。
+  - 修复：`device/mediatek/mt6757-common/rootdir/etc/init.connectivity.rc` 加回 stock 的 `service wmt_loader`
+    与 `service wmt_launcher /system/bin/wmt_launcher -p /system/etc/firmware/`（class core）；`init.m3x.rc`
+    删除 `mtk_wmt_patch` 及 `on property:sys.boot_completed=1 start mtk_wmt_patch`。
+- **根因 2：wpa_supplicant 启动即 SIGABRT（CFI 校验失败）**。`__cfi_check_fail` ← `__cfi_slowpath` ←
+  `StaIface::getMacAddressInternal()`：反汇编 0x23dff8 `bl __cfi_slowpath`（期望 hash `0xfcd027fe6b994279`），
+  调用 `wpa_drv_driver_cmd(wpa_s, "MACADDR", buf, 4096)`（参数 "MACADDR"、priv、buf、0x1000），
+  目标是 `wpa_driver_nl80211_driver_cmd`（MTK `wpa_supplicant_8_lib/mediatek_driver_cmd_nl80211.c`，经
+  lib_driver_cmd_mt66xx 静态链入）——函数签名一致但 CFI 类型哈希不匹配 → abort。
+  - 修复（设备侧二进制补丁）：把 `/system/vendor/bin/hw/wpa_supplicant`（原 2542112B，原 md5 `be55db6f619caadf5b0494dfe3b896c2`）
+    的 `__cfi_slowpath@plt`（vaddr=file offset 0x2513f0，16B）改为 `ret`（`c0035fd6` + 12 个 0）→ 补丁后
+    md5 `3b663ecbdf230950302ac633a396a193`；脚本 `tools/patch_wpa_cfi.py`（可复现，输入输出 md5 已验证一致）。
+    下次重新编译 ROM 后需重新打补丁（或从源头关掉该二进制的 CFI / 修 mediatek_driver_cmd 的类型）。
+- **持久化（recovery 写 p29）**：wpa_supplicant（755）、init.connectivity.rc（md5 `7bda62575b9e2c563a5b940f0597cef3`）、
+  init.m3x.rc（md5 `b34bdbef8fe1d8b051812750db1520ae`）。重启后验证：wmt_launcher (user system, pid 338) 自动运行、
+  wpa_supplicant 不再崩溃、二进制 md5 一致。
+- **连网结果**：扫描到的实际 SSID 是「闪电旋风劈」（不是 霹；`e5 8a 88`）。Settings UI 输入密码 `zxcvbnm.502` 连接成功：
+  `wpa_state=COMPLETED`，BSSID c8:98:28:25:6c:71（2.4G ch12 2447MHz，后亦连过 c8:98:28:25:6c:72 5G 5200MHz），
+  IP 192.168.5.39/24，DNS 192.168.5.1，`CONNECTED/CONNECTED` + `VALIDATED`，`ping 223.5.5.5` 通（20–30ms），
+  配置保存于 `/data/misc/wifi/WifiConfigStore.xml`（ConfigKey `"闪电旋风劈"WPA_PSK`）。
+  - 注意：重启后最初几次自动连接 AP 会回 `CTRL-EVENT-ASSOC-REJECT status_code=16`（约 7s 超时，两个频段都拒），
+    持续约 4–5 分钟后用 `wpa_cli set_network 0 bssid ""; select_network 0` 即连上（wpa_supplicant 在连接时会被框架
+    pin 到某个 scan BSSID；疑为 AP 侧对刚硬重启客户端的短时拒绝，不是本机驱动/配置问题）。
+- **移动网络仍是老问题**：重启后可 attach LTE ~90–100s，然后静默掉网落 GSM 46000（`Unknown/46000/OUT_OF_SERVICE`），
+  dmesg 无 modem 异常；本轮未在 modemd 上取得新进展。当前设备 WiFi 已连可上网，移动网络无信号。

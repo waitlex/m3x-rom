@@ -40,6 +40,23 @@ on post-fs-data
 
 on boot
 
+# WMT (MTK connectivity combo: WiFi/BT/FM/GPS).
+# wmt_loader registers the WMT/WLAN/BT/GPS/FM character devices (major 153/154/
+# 191/192). wmt_launcher then sets the WMT HIF info and powers on CONSYS; without
+# this daemon the kernel has no hif info and every write to /dev/wmtWifi fails
+# with EIO ("WMT-CORE: no hif info!"), which makes the WiFi HAL abort with
+# "Failed to write driver state control param: I/O error".
+service wmt_loader /system/bin/wmt_loader
+    class core
+    user root
+    group root
+    oneshot
+
+service wmt_launcher /system/bin/wmt_launcher -p /system/etc/firmware/
+    class core
+    user system
+    group system
+
 service mnld /vendor/bin/mnld
     class main
     setenv LD_PRELOAD /vendor/lib/libshim_mnld_mutex.so
