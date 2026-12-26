@@ -981,3 +981,36 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
     `Set Backlight L:1`；`dump_reg:30` = `PWM_EN=0x1, CON_0=0x10000, CON_1=0x403ff`（duty 4）
     确认背光恢复；uptime 连续（94.49s），截屏正常锁屏界面。
 - 待肉眼确认：锁屏后应彻底全黑、无泛光；按电源键唤醒显示正常。
+
+### 12-26 13:10–13:55 轮（k342/k343）：k341 关断已生效但锁屏仍泛光 → PWM 时钟关断后引脚不再驱动，改「EN=1 + duty 0 + 保持 PWM 时钟」
+
+- 用户反馈：k341 后「锁屏仍然存在背光」。
+- k342 诊断（kernel-318 commit `faffc89`，CI `51902200407` success，`boot-k342.img` md5
+  `30de34accd0515dea05ec1970040bde7`，写入 p25 回读一致）：
+  - `ddp_pwm_power_off()` 强制写后立即回读打印：
+    `[PWM] M3X: PWM output forced off on display power-off (en=0x0 con0=0x10000 con1=0x3ff dbg=0x0)`
+    → **写确实生效**：`PWM_EN=0`、`CON_1` duty 高位 0；锁屏后 `dump_reg:30` 读全 `0x1`
+    是 PWM 时钟已 gated 的假读（`clk_summary` 里 `infracfg_ao_disp_pwm_cg` enable=0）。
+  - 另加 `disp_pwm_set_backlight_cmdq()` 的 `old==new==0` 重复分支：亮度 0 仍强制写
+    `duty 0 + EN + commit`（`M3X: backlight 0 in duplicate branch, PWM forced off`）。
+  - 结论：硬件已关到 `EN=0/duty=0`，说明**背光不是单纯由 DISP_PWM 电平关断**；
+    疑似 PWM 时钟被 gate 后输出引脚不再被驱动为低（停振/悬空），背光驱动 IC 进入
+    保持/微亮状态。
+- k343（kernel-318 commit `555805f` + `76afc9d` 修 `unused ret` 编译错，CI `51904687566` success，
+  `boot-k343.img` 8019456B md5 `6e32c48ea34f9a9de56e787e34d736c6`，p25 回读一致）：
+  - `ddp_pwm_power_off()`：写 `CON_1` duty 0 后**保持 `PWM_EN=1`**（输出持续 0% 占空 = 引脚常低），
+    commit；**不再 `ddp_clk_disable(DISP_PWM)`、不 `disp_pwm_clksource_disable()`**，让 PWM 时钟
+    与源（`disp_pwm_sel`）锁屏期间保持运行；回读日志
+    `M3X: PWM duty forced 0 on display power-off (en=0x1 con0=0x10000 con1=0x3ff dbg=0x0)`。
+  - `disp_pwm_set_backlight_cmdq()` duplicate 分支同步改成 `EN=1` + duty 0
+    （`M3X: backlight 0 in duplicate branch, PWM duty 0 (en kept 1)`）。
+  - 实测（`uname` = `3.18.31+ #1 SMP PREEMPT Sat Dec 26 05:47:43 UTC 2026`）锁屏后：
+    `Dozing / bl=0`，pins 17/18 `01001110`，`disp_pwm_sel=1`、`infracfg_ao_disp_pwm_cg=1`
+    （时钟保持），回读 `en=0x1 con0=0x10000 con1=0x3ff dbg=0x0`，LED 0 走 duplicate 分支再写一次。
+  - 待用户肉眼确认：锁屏是否彻底黑、无泛光；唤醒显示是否正常（唤醒走原有
+    `ddp_pwm_power_on` + `Set Backlight L:1`，`EN=1` 已保持，`disp_pwm_set_enabled(1)` 里
+    `disp_pwm_is_enabled()==1` 会跳过 EN 写，duty 照常写回）。
+- 风险/遗留：PWM 时钟常开会带来少量耗电并可能计入 suspend 的 `by_pwm` 阻塞（当前 suspend
+  本身仍因 SPM FIRMWARE NOT READY 未进深睡）；若 k343 确认解决泛光，下一步再想低耗做法
+  （关屏前把 PWM 引脚切 GPIO 输出低 / 查背光 IC 的 EN）。若 k343 仍亮 → 查背光 LED 供电/使能
+  是否另有硬件通路（VDDI/其他 GPIO、MT6351 BLS），与 PWM 无关。
