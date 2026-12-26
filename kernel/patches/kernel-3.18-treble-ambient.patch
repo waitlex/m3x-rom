@@ -68,10 +68,10 @@ index 00000000..9b229768
 +
 diff --git a/drivers/misc/mediatek/lcm/ft8716_fhd_vdo_sharp/ft8716_fhd_vdo_sharp.c b/drivers/misc/mediatek/lcm/ft8716_fhd_vdo_sharp/ft8716_fhd_vdo_sharp.c
 new file mode 100644
-index 0000000..a90d42b
+index 0000000..d2676bf
 --- /dev/null
 +++ b/drivers/misc/mediatek/lcm/ft8716_fhd_vdo_sharp/ft8716_fhd_vdo_sharp.c
-@@ -0,0 +1,572 @@
+@@ -0,0 +1,573 @@
 +#ifndef BUILD_LK
 +#include <linux/string.h>
 +#include <linux/kernel.h>
@@ -551,15 +551,16 @@ index 0000000..a90d42b
 +
 +static void lcm_suspend(void)
 +{
++	/* k346: cut TI LM36272 BL_EN BEFORE the dispoff table.  lcm_dispoff has
++	 * REGFLAG_DELAY 20ms + 120ms, so k345's call after push_table() left
++	 * ~140ms of lit backlight after the panel blanked (short residual glow).
++	 * Cutting first makes the backlight go dark with the panel off. */
++#ifndef BUILD_LK
++	lm36272_screen_off();
++#endif
 +	push_table(lcm_dispoff, sizeof(lcm_dispoff)/sizeof(struct LCM_setting_table), 1);
 +#ifdef  BIAS_OFF_SUSPEND
 +	lcm_bias_switch(0);
-+#endif
-+	/* k345: cut TI LM36272 BL_EN right here (panel off) instead of waiting
-+	 * for Android's screen_off brightness=0 callback (~1s later), which
-+	 * left a short dark-screen glow on lock. */
-+#ifndef BUILD_LK
-+	lm36272_screen_off();
 +#endif
 +}
 +
