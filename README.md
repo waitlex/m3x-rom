@@ -1014,3 +1014,53 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
   本身仍因 SPM FIRMWARE NOT READY 未进深睡）；若 k343 确认解决泛光，下一步再想低耗做法
   （关屏前把 PWM 引脚切 GPIO 输出低 / 查背光 IC 的 EN）。若 k343 仍亮 → 查背光 LED 供电/使能
   是否另有硬件通路（VDDI/其他 GPIO、MT6351 BLS），与 PWM 无关。
+
+### 12-26 14:05–14:32 轮（k344）：真正背光源 = TI LM36272（i2c0@0x11），非 DISP_PWM；`led_mode` 5→4 走 I2C 寄存器控制
+
+- 用户反馈 k343「仍然存在」（锁屏泛光未消，PWM 已确认 EN=1/duty 0/时钟常开）。
+- 根因（stock 官方内核 `device-info/stock/boot.img` 解压 + Capstone 反汇编，vmlinux-to-elf）：
+  - 本机 LCD 背光升压/电流源是 **TI LM36272**（双路 WLED + LCD 偏压，I2C0 `0x11`），stock 驱动
+    `lm36272_*`：`lm36272_write_byte`=`i2c_master_send`；`lm36272_set_brightness(level 0..255)`
+    经 `get_bl_mapping` 分段映射到 11-bit code：写 reg `0x04 = code & 7`、reg `0x05 = (code>>3)&0xff`；
+    code==0 写 reg `0x08 = 0x00`（BL_EN=0 → 升压/电流源 Standby），非 0 且缓存为 0 写 reg `0x08 = 0x13`
+    使能；`lm36272_set_bias` 写 `0x0D/0x0E = 0x1E`。
+  - stock DTS：`i2c0` 下 `lcd_bl_bias@11 { compatible = "mediatek,lcd_bl_bias"; reg = <0x11>; }`，
+    `led@6 { led_mode = <4>; }`；stock `get_cust_led_dtsi` 对 mode 4（CUST_LCM）把 `data` 设为
+    `lm36272_set_brightness`（不是 `mtkfb_set_backlight_level`）。
+  - 我们的 ALPS 参考树既无 `lm36272` 驱动、DTS 也无 `lcd_bl_bias@11`，且 `led_mode=<5>`
+    （CUST_BLS_PWM→`disp_bls_set_backlight`→DISP_PWM），内核从未通过 I2C 关过背光 IC 的 BL_EN，
+    所以怎么折腾 DISP_PWM 寄存器都不能灭灯（k341/k343 均失败的根本原因）。
+  - 另：ALPS `i2c-mtk.c` probe 只加 adapter；不过 `i2c-core.c` 的 `i2c_register_adapter()` 末尾会
+    调 `of_i2c_register_devices(adap)`，且 probe 里设了 `adap.dev.of_node`，因此 DT 子节点能自动实例化。
+- k344 修改（kernel-318 commit `5f99a8e`）：
+  - 新增 `drivers/misc/mediatek/leds/mt6757/lm36272.c` + `include/linux/lm36272.h`：
+    按 stock 寄存器序列与亮度曲线实现 `lm36272_set_brightness(level, div)`（`cust_brightness_set`
+    签名）；缓存初始 -1（首写不漏）；`mutex` 保护；I2C 写失败 `pr_err`；
+    `probe` 打印 `[LM36272] probed at i2c0 addr 0x11`；`of_match` = `mediatek,lcd_bl_bias` / `ti,lm36272`。
+  - `drivers/misc/mediatek/leds/mt6757/Makefile` 加 `obj-$(CONFIG_MTK_LEDS) += lm36272.o`。
+  - `leds.c`：`#include <linux/lm36272.h>`；`get_cust_led_dtsi()` CUST_LCM 分支 `data = lm36272_set_brightness`。
+  - DTS：`led@6 led_mode <5> → <4>`；文件末尾新增 `&i2c0 { lcd_bl_bias@11 { compatible="mediatek,lcd_bl_bias";
+    reg=<0x11>; status="okay"; }; }`。
+  - 补丁校验：`git apply --check` 通过（5 文件：DTS +55/-4、Makefile +1、leds.c +3/-1、lm36272.c +171、header +10）。
+- CI：run `51907904115` success（约 4 分钟）；build.log 确认 `CC drivers/misc/mediatek/leds/mt6757/lm36272.o`；
+  `Image.gz-dtb` 7581740B md5 `065e7d6e8634d67649b7f6aba89a96ee`（blob `2699d311971ee686c965633b591f8a0236859e4d`）；
+  构建 DTB 已含 `led@6 led_mode=4` 与 `/i2c@11007000/lcd_bl_bias@11`（compat/reg/status okay）。
+- 打包：`pack_k339.py` → kernel 7581740B md5 `7090ceb6b91a51a99c0c0a9ababaa9f1`；
+  `boot-k344.img` 8019456B md5 `0431d7f1ab22d085bafdfb7d4d811d14`。
+- 刷入：recovery dd p25，`dd bs=512 count=15663` 回读 md5 `0431d7f1ab22d085bafdfb7d4d811d14` 一致；
+  `uname` = `3.18.31+ #1 SMP PREEMPT Sat Dec 26 06:18:51 UTC 2026`。
+- 实机验证（k344）：
+  - dmesg `[LM36272] probed at i2c0 addr 0x11`；sysfs `/sys/bus/i2c/devices/0-0011/name = lcd_bl_bias`。
+  - 启动后 `/data/local/tmp/m3x_bl_keepalive.pid` 旧 PID 1365 与当轮进程号撞车导致 keepalive 秒退、
+    `init.svc.m3xbl=restarting`、亮度节点停留 0（Awake 也不亮）；删除该过期 PID 文件后 keepalive 恢复
+    `running`（新 PID 生效），亮度节点随屏幕 ON/OFF 在 1/0 间切换（ON=1 → AAL 4 → CUST_LCM level 1 →
+    LM36272 code 8；OFF=0 → LM36272 code 0 + reg 0x08=0）。
+  - 锁/亮周期：`Dozing / bl=0` → `Awake / bl=1`，无 `[LM36272] set brightness ... failed` 报错
+    （所有 i2c_master_send 均返回 2=硬件 ACK）。
+  - 待用户肉眼确认：锁屏应彻底全黑无泛光；亮屏画面正常。
+- 遗留/注意：
+  - keepalive 脚本（p29）陈旧 PID 撞车缺陷仍在：若某次重启后亮度节点长时间为 0 且
+    `getprop init.svc.m3xbl=restarting`，`rm -f /data/local/tmp/m3x_bl_keepalive.pid` 即可恢复；
+    根治需改 p29 脚本（记录 boot_id 或 pid+cmdline 校验，用户确认后再动 p29）。
+  - 深睡（SPM FIRMWARE NOT READY/ccci_modem_sysresume）、基带无信号、音频、前摄、WiFi、
+    DTB I2C 拓扑（speaker_amp@34/camera_sub@36）等遗留不变；k343 的 PWM 时钟常开 hack 保留（暂不耗电关切）。
