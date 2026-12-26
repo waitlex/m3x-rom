@@ -1152,3 +1152,35 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
 - 结论：k347 已消除面板 off 之后一切留光；overlay 已消除 DozeService 黑屏阶段；剩余为 framework
   400ms ColorFade 动画本身。下一步待用户确认：a) p29 keepalive 脚本监听 `Going to sleep` 立即写背光 0
   （秒关）；b) 关系统动画（animator_duration_scale 0）验证/固化；c) 接受标准淡出动画。
+
+### 12-26 17:06 轮：通知栏「SD卡出现问题，点按即可修正问题」= vold 把内置 eMMC 当 SD 卡（32 个伪分区）
+
+- 现象：通知栏出现多条「SD卡出现问题 / 点按即可修正问题」（`dumpsys notification` 显示 32 条，
+  tag `public:179,1` … `public:179,32`，pkg `com.android.systemui`，来自 `StorageNotification`）。
+- 根因：
+  - `device/meizu/m3x/rootdir/etc/fstab.mt6757` 第 41 行沿用了 MTK/Flyme 的
+    `/devices/mtk-msdc.0/11230000.msdc0* auto vfat defaults voldmanaged=sdcard0:auto`。
+  - msdc0 是**内置 eMMC**（`mmcblk0`，GPT 32 个分区：p1 recovery … p29 system、p30 cache、
+    p31 userdata、p32 flashinfo），并不是 SD 卡；真正外置 SD 在 msdc1（`mmcblk1`，当前未插卡）。
+  - AOSP 10 vold（`VolumeManager::handleBlockEvent`）对 `major==179`（`kMajorBlockMmc`）的磁盘
+    一律加 `Disk::Flags::kSd`，再按 fstab `voldmanaged` 的 DiskSource 匹配 eventPath
+    `/devices/mtk-msdc.0/11230000.msdc0*` → 把整块 eMMC 及其 32 个分区当作 32 个 public volume 扫描，
+    全部 `state=UNMOUNTABLE`（`sm list-volumes` 大量 `public:179,N unmountable`）→ StorageNotification
+    每个卷一条「SD卡出现问题」。
+  - 危险：点通知进设置「修正/格式化」会格式化内置分区（可能直接毁掉 system/userdata 等），
+    必须先移除该行。`device/mediatek/mt6757-common/rootdir/etc/fstab.mt6757` 本身就没有 msdc0 行
+    （只有 msdc1 sdcard1 + usb otg），m3x 这份是多余行。
+- 修复：
+  - ROM 仓库 `device/meizu/m3x/rootdir/etc/fstab.mt6757` 删除 msdc0 行并加注释说明
+    （commit `935e174` push main；新 md5 `ba6a0197169e0db818f0569caa2fe5b6`，3981B；旧 md5 `aa44bf0b...`，3856B）。
+  - 设备：recovery 挂载 p29，把同一份新 fstab 写入 `/tmp/p29/fstab.mt6757` 与
+    `/tmp/p29/system/vendor/etc/fstab.mt6757`（设备上 `/fstab.mt6757` 与 `/system/vendor/etc/fstab.mt6757`
+    两份旧 md5 均为 `aa44bf0b...`），chmod 644/chown 0:0，`sync` + `umount /tmp/p29`；重启。
+- 实机验证（重启后）：
+  - 两份 fstab md5 = `ba6a0197169e0db818f0569caa2fe5b6`；
+  - `sm list-volumes all` = `private mounted null` + `emulated mounted null`，再无 `public:179,*`；
+  - `dumpsys notification` 中「SD卡出现问题」= 0 条，`public:179` tag = 0；
+  - `dumpsys mount` Disks 为空；vold 日志无 `Found disk ... mmcblk0` / `StorageNotification` public 通知；
+  - `/data/system/storage.xml` 里残留 4 条旧 VolumeRecord（history，无对应卷、不会再提示，无害）；
+  - 亮度节点 154、`m3xbl` keepalive `running`，系统正常。
+- 备注：外置 SD 卡（msdc1，`mmcblk1`，fstab 行 `voldmanaged=sdcard1:auto`）保持可用；未插卡所以当前无 mmcblk1。
