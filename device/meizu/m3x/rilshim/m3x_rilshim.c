@@ -897,13 +897,41 @@ static void m3x_dump_atrsp(const char* command, void* r) {
  * shim issue that command on the main AT channel and log the response lines
  * (file is consumed).  Uses the channel ctx captured from mtk-ril's own calls.
  */
+static void m3x_at_shell_run(char* line) {
+    void* ctx = s_last_at_ctx;
+    if (ctx == NULL || s_real_at1 == NULL) {
+        ALOGI("M3XRIL: ATSH no ctx/real yet (ctx=%p real=%p)", ctx, (void*)s_real_at1);
+        return;
+    }
+    void* resp = NULL;
+    /* NOTE: responsePrefix must not be NULL - mtk-ril's AT_DUMP dereferences
+     * ctx->prefix unconditionally on some branches (strStartsWith(NULL)). */
+    /* at_send_command_full() rejects with -5 when the channel is busy
+     * ("Occupied Thread") - retry a few times. */
+    int ret = -99;
+    for (int attempt = 0; attempt < 15; attempt++) {
+        resp = NULL;
+        ret = s_real_at1(line, "+", &resp, ctx);
+        if (ret == 0) break;
+        usleep(250 * 1000);
+    }
+    ALOGI("M3XRIL: ATSH cmd=\"%.120s\" -> %d", line, ret);
+    m3x_dump_atrsp(line, resp);
+    /* best effort: let mtk-ril free it through its own at_response_free */
+    if (resp != NULL) {
+        typedef void (*free_fn)(void*);
+        free_fn ff = (free_fn)dlsym(s_vendor_handle, "at_response_free");
+        if (ff != NULL) ff(resp);
+    }
+}
+
 static void* m3x_at_shell(void* arg) {
     (void)arg;
     for (;;) {
-        usleep(400 * 1000);
+        usleep(250 * 1000);
         int fd = open("/data/local/tmp/m3x_at", O_RDONLY);
         if (fd < 0) continue;
-        char cmd[256];
+        char cmd[1024];
         ssize_t n = read(fd, cmd, sizeof(cmd) - 1);
         close(fd);
         /* consume the file: truncate first (unlink has been seen to fail) */
@@ -912,24 +940,18 @@ static void* m3x_at_shell(void* arg) {
         unlink("/data/local/tmp/m3x_at");
         if (n <= 0) continue;
         cmd[n] = 0;
-        while (n > 0 && (cmd[n - 1] == '\n' || cmd[n - 1] == '\r' || cmd[n - 1] == ' ')) cmd[--n] = 0;
-        if (n == 0) continue;
-        void* ctx = s_last_at_ctx;
-        if (ctx == NULL || s_real_at1 == NULL) {
-            ALOGI("M3XRIL: ATSH no ctx/real yet (ctx=%p real=%p)", ctx, (void*)s_real_at1);
-            continue;
-        }
-        void* resp = NULL;
-        /* NOTE: responsePrefix must not be NULL - mtk-ril's AT_DUMP dereferences
-         * ctx->prefix unconditionally on some branches (strStartsWith(NULL)). */
-        int ret = s_real_at1(cmd, "+", &resp, ctx);
-        ALOGI("M3XRIL: ATSH cmd=\"%.120s\" -> %d", cmd, ret);
-        m3x_dump_atrsp(cmd, resp);
-        /* best effort: let mtk-ril free it through its own at_response_free */
-        if (resp != NULL) {
-            typedef void (*free_fn)(void*);
-            free_fn ff = (free_fn)dlsym(s_vendor_handle, "at_response_free");
-            if (ff != NULL) ff(resp);
+        /* several commands may be queued, one per line */
+        char* save = NULL;
+        for (char* line = strtok_r(cmd, "\r\n", &save); line != NULL;
+             line = strtok_r(NULL, "\r\n", &save)) {
+            while (*line == ' ' || *line == '\t') line++;
+            size_t l = strlen(line);
+            while (l > 0 && (line[l - 1] == ' ' || line[l - 1] == '\t')) line[--l] = 0;
+            if (l == 0) continue;
+            /* wait up to ~6 s for the first AT call to have happened */
+            for (int w = 0; w < 30 && (s_last_at_ctx == NULL || s_real_at1 == NULL); w++)
+                usleep(200 * 1000);
+            m3x_at_shell_run(line);
         }
     }
     return NULL;
@@ -1118,10 +1140,16 @@ const struct RIL_RadioFunctions* RIL_Init(const struct RIL_Env* env, int argc, c
             pthread_detach(mon);
             ALOGI("M3XRIL: ctx monitor started");
         }
-        /* AT shell watcher disabled: raw at_send_command_singleline from a
-         * foreign thread returns -5 and the file-based channel is now used
-         * through the one-shot AT+ECSQ override instead. */
-        (void)m3x_at_shell;
+        /* AT shell watcher: lets the host inject arbitrary AT commands via
+         * /data/local/tmp/m3x_at at any time (at_send_command_singleline from
+         * this helper thread is fine as long as the channel is not busy; the
+         * shell retries on -5).  Uses the channel ctx captured from mtk-ril's
+         * own calls (s_last_at_ctx / s_real_at1). */
+        pthread_t shell;
+        if (pthread_create(&shell, NULL, m3x_at_shell, NULL) == 0) {
+            pthread_detach(shell);
+            ALOGI("M3XRIL: AT shell thread started");
+        }
     }
     /*
      * mtk-ril starts in RADIO_STATE_UNAVAILABLE (1, static .data init) and

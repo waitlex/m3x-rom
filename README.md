@@ -1255,3 +1255,31 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
     pin 到某个 scan BSSID；疑为 AP 侧对刚硬重启客户端的短时拒绝，不是本机驱动/配置问题）。
 - **移动网络仍是老问题**：重启后可 attach LTE ~90–100s，然后静默掉网落 GSM 46000（`Unknown/46000/OUT_OF_SERVICE`），
   dmesg 无 modem 异常；本轮未在 modemd 上取得新进展。当前设备 WiFi 已连可上网，移动网络无信号。
+
+### 21:30–22:00 轮：移动网络修复 —— AT+CEMODE=0（仅 PS/EPS 附着）后 LTE 46011 稳定驻留，数据可用
+
+- **工具：shim 内 AT shell 线程重新启用**（`m3x_rilshim.c`：`m3x_at_shell` 常驻线程每 250 ms 检查
+  `/data/local/tmp/m3x_at`，文件里一行一条 AT 命令，用 `s_last_at_ctx` + 真 `at_send_command_singleline`
+  发送（`-5` 通道忙时重试 15×250 ms），响应行打到 `M3XRIL: ATSH cmd=... -> ret` / `ATRSP line="..."`，
+  文件读完即 truncate+unlink）。新 shim 27472 B，md5 `dd38da549b0296f4cbaf661d827877c3`，recovery 写 p29
+  `/system/vendor/lib64/libm3xrilshim.so` 并重启验证。用法：
+  `adb shell 'printf "AT+CEREG?\nAT+COPS?\n" > /data/local/tmp/m3x_at'`，2 s 后看 `adb logcat -d -s M3XRIL`。
+- **关键发现**：`AT+CEMODE?` → `+CEMODE: 3`；`AT+CEMODE=?` → `+CEMODE: (0-3)`（EPS 工作模式，3 = 带 CS 的联合模式）。
+  旧状态下 `+CREG: 3,3,"7508","076AA841",7,0,18`（CS 域注册被拒 cause 18），挂在 LTE 上 ~85–100 s 后 modem 自行
+  离开 LTE 落 GSM 46000（`+EOPS: 0,2,"46000",0`，`+CGREG: 3,4,"2855","00001C7A"`，`+PSBEARER: 0,0`，无 CGEV、dmesg 无异常），
+  之后靠 GSM 46000 limited service 卡死（ECSQ 变 GSM 值 `16,99,-377,...`），只有再写 ERAT/重启才回 LTE。
+- **修复**：`AT+CEMODE=0`（PS only / EPS-only 附着；返回 -6 是 OK 空响应被 singleline 包装判为无数据，实际已生效），
+  再 `AT+COPS=0` 触发选网 → 立刻重新附着 46011 LTE（`+CEREG: 3,1,"7508","076AA841",7,0,0`、`+CGACT: 0,1`），
+  `+CREG: 3,0,...,0`（不做 CS 注册）、`+ECSQ: 24,66,1,1,1,-31,-300,7,95,3`（有真实信号值）。
+  **该设置存进 modem NV：重启后 `AT+CEMODE?` 仍为 0**，开机 ~30 s 内自动注册 LTE 并建好数据，无需再注入。
+  回退命令：`AT+CEMODE=3`。
+- **数据打通**：`settings get global mobile_data` 原为 0 → `svc data enable; settings put global mobile_data 1` →
+  `mDataConnectionState=2`、`mPreciseDataConnectionState: CONNECTED, APN ctlte, InterfaceName ccmni0`，
+  `ccmni0 UP` 拿到运营商 IP（如 10.2.14.159 / 10.6.29.143），`ping -I ccmni0 202.96.128.86` 0% loss ~38 ms，
+  `ping www.baidu.com` 通（DNS 202.96.128.86 生效），`curl http://www.baidu.com` → 200。默认网络 = MOBILE[LTE]。
+- **稳定性**：重启后 21:44:00 附着，至 21:57:03 仍 `+CEREG: 3,1` / `+CGACT: 0,1`、ping/HTTP 正常（13 min+，旧状态 90 s 必掉）。
+- **遗留**：
+  1. CEMODE=0 不做 CS 注册 → `mVoiceRegState=OUT_OF_SERVICE`，语音/短信未解决（VoLTE/IMS 或 CDMA 1x 待做）；
+  2. 框架信号强度 `mSignalStrength` 里 LTE 字段全为无效（`mLte rsrp=2147483647 level=0`）→ 状态栏信号格 0 格（显示 LTE + 空三角）；
+     rild 对 `RIL_REQUEST_SIGNAL_STRENGTH(19)` 回了 len=68 的响应但框架解析出无效值，待在 shim 里核对/修正响应格式；
+  3. 掉网后 modem 卡在 GSM 46000 无自恢复（现在不掉所以未触发，AT+COPS=0 可救）。
