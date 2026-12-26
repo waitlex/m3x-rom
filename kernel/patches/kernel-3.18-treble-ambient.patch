@@ -71,7 +71,7 @@ new file mode 100644
 index 00000000..dcd60003
 --- /dev/null
 +++ b/drivers/misc/mediatek/lcm/ft8716_fhd_vdo_sharp/ft8716_fhd_vdo_sharp.c
-@@ -0,0 +1,538 @@
+@@ -0,0 +1,561 @@
 +#ifndef BUILD_LK
 +#include <linux/string.h>
 +#include <linux/kernel.h>
@@ -524,19 +524,42 @@ index 00000000..dcd60003
 +	push_table(lcm_slpout, sizeof(lcm_slpout)/sizeof(struct LCM_setting_table),1);
 +	push_table(lcm_dispon, sizeof(lcm_dispon)/sizeof(struct LCM_setting_table),1);
 +}
-+/* #define POWER_OFF_SUSPEND */ /* k339: cutting panel rails in suspend broke resume -> black panel w/ backlight on (k336 regression) */
++/* k340: cut only the LCD bias rails (ENP/ENN) on suspend, keeping VDDI1.8V and
++ * the FT8716 digital state alive.  The remaining residual glow on lock screen
++ * comes from the bias rails left on in sleep-in; powering them off kills the
++ * glow, while keeping VDDI18 avoids the k336 cold-boot panel re-init failure
++ * (black panel with backlight on after wake).  Resume re-enables bias and then
++ * performs the normal sleep-out + display-on sequence with registers intact.
++ */
++#define BIAS_OFF_SUSPEND
++static void lcm_bias_switch(unsigned int enable)
++{
++	lcm_print("%s enable = %d\n", __func__, enable);
++	if (enable) {
++		set_gpio_lcd_bias_enp(1);
++		MDELAY(5);
++		set_gpio_lcd_bias_enn(1);
++		MDELAY(10);
++	} else {
++		set_gpio_lcd_bias_enn(0);
++		MDELAY(5);
++		set_gpio_lcd_bias_enp(0);
++		MDELAY(5);
++	}
++}
++
 +static void lcm_suspend(void)
 +{
 +	push_table(lcm_dispoff, sizeof(lcm_dispoff)/sizeof(struct LCM_setting_table), 1);
-+#ifdef  POWER_OFF_SUSPEND
-+	lcm_power_switch(0);
++#ifdef  BIAS_OFF_SUSPEND
++	lcm_bias_switch(0);
 +#endif
 +}
 +
 +static void lcm_resume(void)
 +{
-+#ifdef  POWER_OFF_SUSPEND
-+	lcm_power_switch(1);
++#ifdef  BIAS_OFF_SUSPEND
++	lcm_bias_switch(1);
 +#endif
 +	push_table(lcm_slpout, sizeof(lcm_slpout)/sizeof(struct LCM_setting_table),1);
 +	push_table(lcm_dispon, sizeof(lcm_dispon)/sizeof(struct LCM_setting_table), 1);
