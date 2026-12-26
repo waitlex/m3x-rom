@@ -15237,9 +15237,18 @@ diff --git a/drivers/input/touchscreen/mediatek/tpd_setting.c b/drivers/input/to
  /* #ifdef TPD_TYPE_CAPACITIVE */
  int tpd_type_cap = 0;
 diff --git a/arch/arm64/boot/dts/mz6757_66_92_m.dts b/arch/arm64/boot/dts/mz6757_66_92_m.dts
-index 2a2a564..95849dc 100644
+index 2a2a564..fc2ae00 100644
 --- a/arch/arm64/boot/dts/mz6757_66_92_m.dts
 +++ b/arch/arm64/boot/dts/mz6757_66_92_m.dts
+@@ -76,7 +76,7 @@
+ 	};
+ 	led6:led@6 {
+ 		compatible = "mediatek,lcd-backlight";
+-		led_mode = <5>;
++		led_mode = <4>;
+ 		data = <1>;
+ 		pwm_config = <0 0 0 0 0>;
+ 	};
 @@ -849,7 +849,7 @@
  
  	mtkfb_pins_lcd_bias_enp0: lcd_bias_enp0_gpio {
@@ -15312,6 +15321,19 @@ index 2a2a564..95849dc 100644
  	status = "okay";
  };/* DISPSYS GPIO standardization end */
  
+@@ -910,3 +948,12 @@
+ 	status = "okay";
+ };
+ /* FLASHLIGHT GPIO end */
++
++/* M3X: TI LM36272 WLED backlight + LCD bias on i2c0 @ 0x11 */
++&i2c0 {
++	lcd_bl_bias@11 {
++		compatible = "mediatek,lcd_bl_bias";
++		reg = <0x11>;
++		status = "okay";
++	};
++};
 diff --git a/drivers/misc/mediatek/lcm/inc/lcm_drv.h b/drivers/misc/mediatek/lcm/inc/lcm_drv.h
 index 70034f7..abbb288 100644
 --- a/drivers/misc/mediatek/lcm/inc/lcm_drv.h
@@ -15509,3 +15531,230 @@ index 675fe68..ab7460d 100644
  
  	return 0;
  }
+diff --git a/drivers/misc/mediatek/leds/mt6757/Makefile b/drivers/misc/mediatek/leds/mt6757/Makefile
+index 8f0314a..6ea8387 100644
+--- a/drivers/misc/mediatek/leds/mt6757/Makefile
++++ b/drivers/misc/mediatek/leds/mt6757/Makefile
+@@ -1,5 +1,6 @@
+ 
+ obj-$(CONFIG_MTK_LEDS) := leds.o
++obj-$(CONFIG_MTK_LEDS) += lm36272.o
+ 
+ obj-$(CONFIG_BACKLIGHT_SUPPORT_LM3697) += lm3697_driver.o
+ 
+diff --git a/drivers/misc/mediatek/leds/mt6757/leds.c b/drivers/misc/mediatek/leds/mt6757/leds.c
+index d106ff8..f4f3f5b 100644
+--- a/drivers/misc/mediatek/leds/mt6757/leds.c
++++ b/drivers/misc/mediatek/leds/mt6757/leds.c
+@@ -17,6 +17,7 @@
+ #include <linux/string.h>
+ #include <linux/ctype.h>
+ #include <linux/leds.h>
++#include <linux/lm36272.h>
+ #include <linux/of.h>
+ /* #include <linux/leds-mt65xx.h> */
+ #include <linux/workqueue.h>
+@@ -303,8 +304,9 @@ struct cust_mt65xx_led *get_cust_led_dtsi(void)
+ 					LEDS_DEBUG
+ 					    ("backlight set by chargepump_set_backlight_level\n");
+ #else
++					/* M3X: LCD backlight is TI LM36272 on i2c0@0x11 */
+ 					pled_dtsi[i].data =
+-					    (long)mtkfb_set_backlight_level;
++					    (long)lm36272_set_brightness;
+ #endif /* CONFIG_BACKLIGHT_SUPPORT_LM3697 */
+ 					LEDS_DEBUG
+ 					    ("kernel:the backlight hw mode is LCM.\n");
+diff --git a/drivers/misc/mediatek/leds/mt6757/lm36272.c b/drivers/misc/mediatek/leds/mt6757/lm36272.c
+new file mode 100644
+index 0000000..c92fb26
+--- /dev/null
++++ b/drivers/misc/mediatek/leds/mt6757/lm36272.c
+@@ -0,0 +1,171 @@
++/*
++ * TI LM36272 backlight driver for Meizu M3X (MT6757).
++ *
++ * The real LCD backlight on M3X is the TI LM36272 on i2c0 (0x11), not the
++ * MTK DISP_PWM output: stock Meizu firmware drives it through I2C registers
++ * 0x04/0x05 (11-bit brightness code) and 0x08 (BL_EN, 0x13 = enabled,
++ * 0x00 = standby/off).  The register layout and brightness curve below
++ * mirror the stock kernel driver.
++ */
++
++#include <linux/module.h>
++#include <linux/i2c.h>
++#include <linux/of.h>
++#include <linux/delay.h>
++#include <linux/slab.h>
++#include <linux/lm36272.h>
++
++#define LM36272_REG_BL_LSB	0x04
++#define LM36272_REG_BL_MSB	0x05
++#define LM36272_REG_BL_EN	0x08
++#define LM36272_REG_BIAS_P	0x0D
++#define LM36272_REG_BIAS_N	0x0E
++#define LM36272_BL_ENABLE	0x13
++#define LM36272_BL_DISABLE	0x00
++
++static struct i2c_client *lm36272_client;
++static int lm36272_last_code = -1;
++static DEFINE_MUTEX(lm36272_lock);
++
++static int lm36272_write_byte(struct i2c_client *client, u8 reg, u8 val)
++{
++	u8 buf[2];
++	int ret;
++
++	buf[0] = reg;
++	buf[1] = val;
++	ret = i2c_master_send(client, (const char *)buf, 2);
++	if (ret < 0)
++		return ret;
++	if (ret != 2)
++		return -EIO;
++	return 0;
++}
++
++/* Same piecewise-linear brightness curve as the stock kernel (0..255 -> 0..1903). */
++static int lm36272_map_brightness(int level)
++{
++	int map;
++
++	if (level <= 0)
++		return 0;
++	if (level >= 255)
++		level = 255;
++	if (level == 1)
++		map = 8;
++	else if (level <= 8)
++		map = level * 24;
++	else if (level <= 16)
++		map = (level - 8) * 20 + 0xc0;
++	else if (level <= 32)
++		map = level * 16 + 0x60;
++	else if (level <= 64)
++		map = (level - 32) * 10 + 0x260;
++	else if (level <= 128)
++		map = level * 8 + 0x1a0;
++	else if (level <= 160)
++		map = (level - 128) * 6 + 0x5a0;
++	else if (level <= 192)
++		map = level * 5 + 0x340;
++	else if (level <= 208)
++		map = level * 4 + 0x400;
++	else
++		map = level + 0x670;
++	if (map > 0x7ff)
++		map = 0x7ff;
++	return map;
++}
++
++int lm36272_set_brightness(int level, int div)
++{
++	struct i2c_client *client = lm36272_client;
++	int code, ret;
++
++	if (!client)
++		return -ENODEV;
++	if (level < 0)
++		level = 0;
++	code = lm36272_map_brightness(level);
++
++	mutex_lock(&lm36272_lock);
++	if (lm36272_last_code == code) {
++		mutex_unlock(&lm36272_lock);
++		return 0;
++	}
++
++	ret = lm36272_write_byte(client, LM36272_REG_BL_LSB, code & 0x07);
++	if (!ret)
++		ret = lm36272_write_byte(client, LM36272_REG_BL_MSB,
++					 (code >> 3) & 0xff);
++	if (!ret) {
++		if (code == 0) {
++			/* BL_EN = 0 -> boost and current sinks enter standby */
++			ret = lm36272_write_byte(client, LM36272_REG_BL_EN,
++						 LM36272_BL_DISABLE);
++		} else if (lm36272_last_code <= 0) {
++			ret = lm36272_write_byte(client, LM36272_REG_BL_EN,
++						 LM36272_BL_ENABLE);
++		}
++	}
++	if (!ret)
++		lm36272_last_code = code;
++	mutex_unlock(&lm36272_lock);
++
++	if (ret)
++		pr_err("[LM36272] set brightness %d (code %d) failed: %d\n",
++		       level, code, ret);
++	return ret;
++}
++
++static int lm36272_probe(struct i2c_client *client,
++			 const struct i2c_device_id *id)
++{
++	lm36272_client = client;
++	lm36272_last_code = -1;
++	pr_info("[LM36272] probed at i2c0 addr 0x%02x\n", client->addr);
++	return 0;
++}
++
++static int lm36272_remove(struct i2c_client *client)
++{
++	mutex_lock(&lm36272_lock);
++	lm36272_client = NULL;
++	lm36272_last_code = -1;
++	mutex_unlock(&lm36272_lock);
++	return 0;
++}
++
++static const struct i2c_device_id lm36272_id[] = {
++	{ "lm36272", 0 },
++	{ "lcd_bl_bias", 1 },
++	{ }
++};
++MODULE_DEVICE_TABLE(i2c, lm36272_id);
++
++#ifdef CONFIG_OF
++static const struct of_device_id lm36272_of_match[] = {
++	{ .compatible = "mediatek,lcd_bl_bias" },
++	{ .compatible = "ti,lm36272" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, lm36272_of_match);
++#endif
++
++static struct i2c_driver lm36272_driver = {
++	.driver = {
++		.name = "lm36272",
++		.owner = THIS_MODULE,
++#ifdef CONFIG_OF
++		.of_match_table = of_match_ptr(lm36272_of_match),
++#endif
++	},
++	.probe = lm36272_probe,
++	.remove = lm36272_remove,
++	.id_table = lm36272_id,
++};
++
++module_i2c_driver(lm36272_driver);
++
++MODULE_AUTHOR("M3X bring-up");
++MODULE_DESCRIPTION("TI LM36272 WLED backlight driver");
++MODULE_LICENSE("GPL");
+diff --git a/include/linux/lm36272.h b/include/linux/lm36272.h
+new file mode 100644
+index 0000000..322e97f
+--- /dev/null
++++ b/include/linux/lm36272.h
+@@ -0,0 +1,10 @@
++#ifndef _LINUX_LM36272_H
++#define _LINUX_LM36272_H
++
++/*
++ * TI LM36272 dual-channel WLED backlight + LCD bias IC (M3X i2c0@0x11).
++ * Level is 0..255 (0 turns the backlight boost and current sinks off).
++ */
++int lm36272_set_brightness(int level, int div);
++
++#endif /* _LINUX_LM36272_H */
