@@ -1094,3 +1094,26 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
   - 待用户肉眼确认：锁屏瞬间背光与面板同步熄灭（无短暂残光），亮屏正常。
 - 遗留不变：suspend 深睡（SPM FIRMWARE NOT READY）、基带/电信卡、音频、前摄、WiFi、
   DTB I2C 拓扑未重打、p29 keepalive 陈旧 PID 缺陷、k343 PWM 时钟常开 hack。
+
+### 12-26 15:12–15:23 轮（k346）：LM36272 关断前移到 lcm_dispoff 表之前，消除剩余 ~170ms 短暂背光
+
+- 用户反馈 k345 后「仍然存在短暂的背光，存在时间比上一次短了」。
+- 根因：`lcm_suspend()` 先 `push_table(lcm_dispoff)` 再 `lm36272_screen_off()`，而 `lcm_dispoff` 含
+  `REGFLAG_DELAY 20ms`（0x28 Display OFF 后）+ `REGFLAG_DELAY 120ms`（0x10 Sleep In 后），面板黑后
+  还要走 ~140ms 延时 + bias switch 10ms 才关 LM36272 BL_EN；比 k344 的 1.5s 短，但仍可见。
+  （另 `primary_display_suspend()` 在 `disp_lcm_suspend()` 前先 `dpmgr_path_stop()` 停 DSI 视频流。）
+- k346（kernel-318 `d9eaada`）：`ft8716_fhd_vdo_sharp.c` 把 `lm36272_screen_off()` 移到 `lcm_suspend()`
+  最前面（`push_table(lcm_dispoff)` 之前），BL_EN 先于面板黑 ~174ms 切断；唤醒仍是 `lcm_resume()` 末尾
+  `lm36272_screen_on()`。其余文件同 k345（lm36272.c/h 未变）。
+- 补丁 `git apply --check` 通过；DTB 仍 `20bf559e...`（未改）。
+- CI：run `51914030018` success；build.log `CC ft8716_fhd_vdo_sharp.o` / `CC lm36272.o`；
+  `Image.gz-dtb` 7581927B md5 `9ffa683ce5b879b294098c9a48f0f802`（blob `00fc2c84...`）；
+  kernel md5 `17ef62a2d0efac2969dcb4f53c70f50b`；`boot-k346.img` 8019456B md5 `988042bbea2b37151eb50b39a5198081`。
+- 刷入：recovery dd p25 回读 md5 一致；`uname` = `3.18.31+ #1 SMP PREEMPT Sat Dec 26 07:17:19 UTC 2026`。
+- 实机时序（内核 monotonic）：
+  - 锁屏：`[LM36272] screen off: BL_EN=0 (keep level 255)` @ 40.522888 → `mtk-tpd: LCD OFF Notify` @ 40.697379
+    （背光先灭 174ms 后面板 off；反向留光窗口归零）。
+  - 唤醒：`[LM36272] screen on: restore level 255 (code 1903)` @ 53.820363 → `LCD ON Notify` @ 53.870006（50ms 后）。
+  - 亮度节点锁 0 / 醒 255；无 lm36272 写失败、无 scheduling while atomic/BUG，keepalive running。
+- 待用户肉眼确认锁屏瞬间无任何短暂残光。
+- 遗留不变。
