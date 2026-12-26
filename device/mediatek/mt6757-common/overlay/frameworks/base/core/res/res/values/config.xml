@@ -137,7 +137,10 @@
          Specify the component name or an empty string if none.
          Note that doze dreams are not subject to the same start conditions as ordinary dreams.
          Doze dreams will run whenever the power manager is in a dozing state. -->
-    <string name="config_dozeComponent">com.android.systemui/com.android.systemui.doze.DozeService</string>
+    <!-- M3X: no AOD; disabling the doze dream avoids the lock-screen doze
+         phase where DozeService paints black while backlight stays on
+         (system has no light@2.0 HAL, brightness bridge lags ~0.6s). -->
+    <string name="config_dozeComponent"></string>
     <!-- If true, the doze component is not started until after the screen has been turned off
          and the screen off animation has been performed. -->
     <bool name="config_dozeAfterScreenOff">true</bool>
