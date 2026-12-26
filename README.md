@@ -1337,3 +1337,30 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
 - **结论**：电信卡 + 当前 Lineage 17.1 ROM 上电话/短信不可用，是缺 VoLTE(IMS) 栈的硬缺口，不是配置/参数可解；
   LTE 数据正常。可能的出路（均未实施）：① 换 联通/移动 SIM，CS 回落到 2G/3G（未验证）；② 用微信等数据网络电话；
   ③ 移植与 Android 10 兼容的 MTK IMS 栈（本机原厂只有 Android 6 版本，缺 8.1+ 组件，工作量大、成功率低）。
+
+### 22:30–22:45 轮：拨 10000 提示“无法连接到移动网络”的定位与结论（语音硬缺口：无 VoLTE/IMS 栈）
+
+- **现象**：数据正常（LTE 46011，ccmni0 ping 通 133 ms），但拨 10000 弹“无法连接到移动网络”。
+- **框架状态**（`dumpsys telephony.registry`）：`mVoiceRegState=1(OUT_OF_SERVICE)`、
+  `getRilVoiceRadioTechnology=0(Unknown)`、`mDataRegState=0(IN_SERVICE)`、`getRilDataRadioTechnology=14(LTE)`；
+  `gsm.network.type=LTE`、`gsm.operator.numeric=46011`、`gsm.sim.state=LOADED`。
+- **AT 实证（22:34，经 shim AT shell）**：
+  - `AT+CEREG?` → `+CEREG: 3,1,"7508","076AA841",7,0,0`（EPS 已注册，act=7 = E-UTRAN）
+  - `AT+CREG?` → `+CREG: 3,3,"7508","076AA841",7,0,0`（CS 域 stat=3 被拒；CEMODE=1/3 时为 cause 18 `CS domain not available`）
+  - `AT+COPS?` → `+COPS: 0,2,"46011",7`（当前只有 LTE）
+- **根因**：中国电信 2G/3G（CDMA 1x/EVDO）已于 2023-12-31 退网（2026 年无 CDMA 服务），电信语音只能走 VoLTE；
+  而本 ROM 没有任何 IMS/VoLTE 组件：
+  - `find /system /vendor -iname "*ims*"` 只有 AOSP 的 `ims-common.jar` 与 `libipsec_ims_shr.so`；
+    `pm list packages` 无任何 IMS 包；`ro.mtk_ims_support=1`，但 `persist.mtk_ims_support=0`、
+    `persist.mtk_volte_support=0`，`init.svc.imsm-daemon=stopped`（无对应二进制/rc），APN 无 ims 类型。
+  - stock（Flyme 5.2.8.3A，Android 6.0.1，SDK 23）里是完整的旧版 MTK IMS 栈：
+    `/system/bin/{volte_imcb,volte_stack,volte_ua,vtservice}`、
+    `/system/lib64/{libimsma.so,libimsma_rtp.so,libimsma_socketwrapper.so,volte_imsm.so,libmal_imsmngr.so}`、
+    `/priv-app/ImsService/ImsService.apk`（1.7 MB），并依赖 mediatek-framework / mediatek-telephony-common 框架钩子和 API23 的
+    `com.android.ims` 接口。Android 10（API 29）的 IMS 框架已改为 `android.telephony.ims.ImsService` + MmTelFeature AIDL
+    （`ImsResolver` 绑定），这套 Android 6 的私有 APK/守护进程没有可用的 Android 10 版本，无法直接搬过来。
+  - 另外 C2K 侧：viarild 在跑（socket `rild-via`/`msap_c2k_socket1-4` 存在）但无任何对端连接（`/proc/net/unix` RefCount=1），
+    且即使接通，电信 CDMA 已退网也没有可注册的 1x 网络。
+- **结论**：电信卡 + 当前 Lineage 17.1 ROM 上电话/短信不可用，是缺 VoLTE(IMS) 栈的硬缺口，不是配置/参数可解；
+  LTE 数据正常。可能的出路（均未实施）：① 换 联通/移动 SIM，CS 回落到 2G/3G（未验证）；② 用微信等数据网络电话；
+  ③ 移植与 Android 10 兼容的 MTK IMS 栈（本机原厂只有 Android 6 版本，缺 8.1+ 组件，工作量大、成功率低）。
