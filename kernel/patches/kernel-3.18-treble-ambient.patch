@@ -27423,10 +27423,10 @@ index 0000000..3d5e78d
 +}
 diff --git a/sound/soc/tfa98xx/tfa/src/tfa98xx.c b/sound/soc/tfa98xx/tfa/src/tfa98xx.c
 new file mode 100644
-index 0000000..9ad0d3e
+index 0000000..eadded0
 --- /dev/null
 +++ b/sound/soc/tfa98xx/tfa/src/tfa98xx.c
-@@ -0,0 +1,3523 @@
+@@ -0,0 +1,3522 @@
 +/*
 + * tfa98xx.c   tfa98xx codec module
 + *
@@ -30454,7 +30454,6 @@ index 0000000..9ad0d3e
 +};
 +
 +//added by ywl
-+extern int meizu_sysfslink_register_name(struct device *dev, char *name);
 +extern enum Tfa98xx_Error tfa98xx_powerdown(Tfa98xx_handle_t handle, int powerdown);
 +
 +static ssize_t tfa98xx_calibrate_store(struct device *dev, struct device_attribute *attr,
@@ -30817,7 +30816,7 @@ index 0000000..9ad0d3e
 +	if (ret < 0) {
 +		dev_info(&i2c->dev, "error creating sysfs attr files\n");
 +	} else {
-+		meizu_sysfslink_register_name(&i2c->dev, "tfa98xx");
++		/* meizu sysfslink class not present in this kernel */
 +	}
 +
 +	tfa98xx->status = TFA98XX_STANDBY;
@@ -37083,7 +37082,7 @@ index 0000000..8f7adc6
 +}
 diff --git a/sound/soc/tfa98xx/tfa/src/tfa_tapdet.c b/sound/soc/tfa98xx/tfa/src/tfa_tapdet.c
 new file mode 100644
-index 0000000..f9aa7d2
+index 0000000..19165bf
 --- /dev/null
 +++ b/sound/soc/tfa98xx/tfa/src/tfa_tapdet.c
 @@ -0,0 +1,230 @@
@@ -37100,7 +37099,6 @@ index 0000000..f9aa7d2
 +#include "tfa_tapdet.h"
 +#include "tfa.h"
 +
-+extern int mt_soc_smartpa_i2s_clk_enable(bool enable);
 +extern int tfa98xx_set_tapdet_profile_enable(struct tfa98xx *tfa98xx, bool enable);
 +
 +static bool tapdet_enable = true;
@@ -37131,7 +37129,8 @@ index 0000000..f9aa7d2
 +
 +static int tfa98xx_tapdet_clk_enable(bool enable)
 +{
-+	return mt_soc_smartpa_i2s_clk_enable(enable);
++	/* MTK smartpa I2S clock hook is not present in this kernel: no-op */
++	return 0;
 +}
 +
 +static void tfa98xx_tapdet_enable_work(struct work_struct *work)
