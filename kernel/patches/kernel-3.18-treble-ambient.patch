@@ -37338,10 +37338,10 @@ index 0000000..0223ed7
 +
 +#endif //__TFA_TAPDET_H__
 diff --git a/arch/arm64/boot/dts/mz6757_66_92_m.dts b/arch/arm64/boot/dts/mz6757_66_92_m.dts
-index 5b5883a..7a931c4 100644
+index 5b5883a..d4a81b8 100644
 --- a/arch/arm64/boot/dts/mz6757_66_92_m.dts
 +++ b/arch/arm64/boot/dts/mz6757_66_92_m.dts
-@@ -979,3 +979,92 @@
+@@ -979,3 +979,126 @@
  		};
  	};
  };
@@ -37350,6 +37350,8 @@ index 5b5883a..7a931c4 100644
 +&spi0 {
 +	#address-cells = <1>;
 +	#size-cells = <0>;
++	pinctrl-names = "default";
++	pinctrl-0 = <&spi0_pins_default>;
 +
 +	fingerprint@0 {
 +		compatible = "goodix,goodix-fp";
@@ -37363,6 +37365,7 @@ index 5b5883a..7a931c4 100644
 +&goodix_fp {
 +	interrupt-parent = <&eintc>;
 +	interrupts = <5 IRQ_TYPE_EDGE_RISING>;
++	debounce = <5 0>;
 +	status = "okay";
 +	pinctrl-names = "default", "miso_spi", "miso_pullhigh", "miso_pulllow",
 +			"reset_low", "reset_high", "ldo_disable", "ldo_enable";
@@ -37402,17 +37405,42 @@ index 5b5883a..7a931c4 100644
 +		};
 +	};
 +
++	spi0_pins_default: spi0_pins_default {
++		pins_cmd_dat {
++			pins = <PINMUX_GPIO95__FUNC_SPI0_MI>;
++		};
++		pins_cmd_dat1 {
++			pins = <PINMUX_GPIO96__FUNC_SPI0_CSB>;
++		};
++		pins_cmd_dat2 {
++			pins = <PINMUX_GPIO97__FUNC_SPI0_MO>;
++		};
++		pins_cmd_dat3 {
++			pins = <PINMUX_GPIO98__FUNC_SPI0_CLK>;
++		};
++	};
++
 +	gf_state_reset_low: state_reset_low {
 +		pins_cmd_dat {
 +			pins = <PINMUX_GPIO116__FUNC_GPIO116>;
 +			slew-rate = <1>;
 +			output-low;
 +		};
++		pins_ldo_en {
++			pins = <PINMUX_GPIO51__FUNC_GPIO51>;
++			slew-rate = <1>;
++			output-high;
++		};
 +	};
 +
 +	gf_state_reset_high: state_reset_high {
 +		pins_cmd_dat {
 +			pins = <PINMUX_GPIO116__FUNC_GPIO116>;
++			slew-rate = <1>;
++			output-high;
++		};
++		pins_ldo_en {
++			pins = <PINMUX_GPIO51__FUNC_GPIO51>;
 +			slew-rate = <1>;
 +			output-high;
 +		};
@@ -37433,6 +37461,12 @@ index 5b5883a..7a931c4 100644
 +			output-high;
 +		};
 +	};
++};
++
++/* M3X: GPIO116/GPIO51 are Goodix FP reset/LDO; irtx_pwm claims GPIO116 in its
++ * default state and would block the goodix_fp pinctrl states (pin_request EBUSY). */
++&irtx_pwm {
++	status = "disabled";
 +};
 diff --git a/arch/arm64/configs/mz6757_66_92_m_defconfig b/arch/arm64/configs/mz6757_66_92_m_defconfig
 index 2fc373f..a09e4c2 100644
@@ -37462,7 +37496,7 @@ index 2fc373f..a09e4c2 100644
  # CONFIG_VT is not set
  CONFIG_LEGACY_PTY_COUNT=16
 diff --git a/drivers/input/fingerprint/goodix/gf_spi_tee.c b/drivers/input/fingerprint/goodix/gf_spi_tee.c
-index ba7f6e6..a7e89a8 100644
+index ba7f6e6..a8d71cf 100644
 --- a/drivers/input/fingerprint/goodix/gf_spi_tee.c
 +++ b/drivers/input/fingerprint/goodix/gf_spi_tee.c
 @@ -109,6 +109,11 @@ static unsigned bufsiz = (15 * 1024);
@@ -37477,7 +37511,7 @@ index ba7f6e6..a7e89a8 100644
  #ifdef CONFIG_OF
  static const struct of_device_id gf_of_match[] = {
  	{ .compatible = "mediatek,fingerprint", },
-@@ -673,6 +678,16 @@ static irqreturn_t gf_irq(int irq, void *handle)
+@@ -673,11 +678,20 @@ static irqreturn_t gf_irq(int irq, void *handle)
  }
  
  
@@ -37494,7 +37528,12 @@ index ba7f6e6..a7e89a8 100644
  static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
  {
  	struct gf_dev *gf_dev = NULL;
-@@ -813,51 +828,89 @@ static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+ 	struct gf_key gf_key;
+-	uint32_t key_event;
+ #ifdef SUPPORT_REE_SPI
+ 	struct gf_ioc_transfer ioc;
+ 	u8 *transfer_buf = NULL;
+@@ -813,51 +827,89 @@ static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
  			retval = -EFAULT;
  			break;
  		}
@@ -37624,7 +37663,7 @@ index ba7f6e6..a7e89a8 100644
  	case GF_IOC_ENTER_SLEEP_MODE:
  		gf_debug(INFO_LOG, "%s: GF_IOC_ENTER_SLEEP_MODE ======\n", __func__);
  		break;
-@@ -1609,10 +1662,14 @@ static int gf_probe(struct spi_device *spi)
+@@ -1609,10 +1661,14 @@ static int gf_probe(struct spi_device *spi)
  
  	/* check firmware Integrity */
  #ifdef SUPPORT_REE_SPI
@@ -37643,7 +37682,7 @@ index ba7f6e6..a7e89a8 100644
  	}
  #endif
  
-@@ -1689,6 +1746,11 @@ static int gf_probe(struct spi_device *spi)
+@@ -1689,6 +1745,11 @@ static int gf_probe(struct spi_device *spi)
  	__set_bit(GF_NAV_RIGHT_KEY, gf_dev->input->keybit);
  	__set_bit(GF_NAV_LEFT_KEY, gf_dev->input->keybit);
  	__set_bit(GF_INPUT_CAMERA_KEY, gf_dev->input->keybit);
