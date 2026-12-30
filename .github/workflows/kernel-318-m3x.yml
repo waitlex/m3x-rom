@@ -40,6 +40,8 @@ jobs:
           git rev-parse HEAD > ../KERNEL_REV
           git apply --stat ../kernel/patches/kernel-3.18-treble-ambient.patch | tail -15
           git apply -p1 ../kernel/patches/kernel-3.18-treble-ambient.patch
+          git apply --stat ../kernel/patches/m3x-perf-kernel.patch | tail -10
+          git apply -p1 ../kernel/patches/m3x-perf-kernel.patch
           echo APPLIED_OK
           df -h /
 

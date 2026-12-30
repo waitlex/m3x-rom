@@ -1,0 +1,308 @@
+--- a/drivers/misc/mediatek/base/power/mt6757/mt_gpufreq.c
++++ b/drivers/misc/mediatek/base/power/mt6757/mt_gpufreq.c
+@@ -657,7 +657,126 @@
+ 	.id_table = mt_gpufreq_ids,
+ };
+ #endif
++
++/**************************************************
++ * M3X kernel-side GPU DVFS governor.
++ *
++ * The MTK GED userspace daemon (ged_srv) crashes on this Android 10
++ * userspace and nothing calls ged_dvfs_run() any more, so the GPU
++ * frequency stays pinned until someone pokes it.  This kthread reproduces
++ * the validated userspace governor (m3x_gpufreq.sh v5) in the kernel:
++ *   - sample the Mali kbase utilisation (MTKCalGpuUtilization callback,
++ *     already registered by the mali driver) once every 100 ms
++ *   - VGPU powered: util >= 90% -> top OPP (900 MHz), otherwise pick the
++ *     lowest OPP whose frequency >= cur * util / 65; up-steps apply at
++ *     once, down-steps only after 3 consecutive low samples
++ *   - VGPU powered off (utilisation stale): after 15 ticks (1.5 s) drop
++ *     to the lowest OPP (230 MHz)
++ * Thermal / PBM / low-battery limits stay enforced inside
++ * mt_gpufreq_target().
++ **************************************************/
++#define MT_GPUFREQ_GOV_TICK_MS		100
++#define MT_GPUFREQ_GOV_UTIL_SAT		90
++#define MT_GPUFREQ_GOV_TARGET_UTIL	65
++#define MT_GPUFREQ_GOV_DOWN_HOLD	3
++#define MT_GPUFREQ_GOV_IDLE_HOLD	15
++
++extern void (*ged_dvfs_cal_gpu_utilization_fp)(unsigned int *pui32Loading,
++					       unsigned int *pui32Block,
++					       unsigned int *pui32Idle);
++extern int mtk_get_vgpu_power_on_flag(void);
++
++static unsigned int mt_gpufreq_gov_enable = 1;
++static struct task_struct *mt_gpufreq_gov_task;
++static unsigned int mt_gpufreq_gov_ticks;
++static unsigned int mt_gpufreq_gov_changes;
++static unsigned int mt_gpufreq_gov_last_util;
++static unsigned int mt_gpufreq_gov_last_pwr;
++static unsigned int mt_gpufreq_gov_low_cnt;
++static unsigned int mt_gpufreq_gov_idle_cnt;
++
++static int mt_gpufreq_gov_pick_idx(unsigned int cur_khz, unsigned int util)
++{
++	unsigned int need;
++	int i;
++	int best = 0;
++
++	if (util >= MT_GPUFREQ_GOV_UTIL_SAT)
++		return 0;
++	need = (cur_khz * util) / MT_GPUFREQ_GOV_TARGET_UTIL;
++	for (i = 0; i < (int)mt_gpufreqs_num; i++) {
++		if (mt_gpufreqs[i].gpufreq_khz >= need)
++			best = i;	/* table is sorted high -> low */
++	}
++	return best;
++}
+ 
++static int mt_gpufreq_gov_task_fn(void *data)
++{
++	unsigned int loading, block, idle;
++	int load, pwr, cur_idx, want_idx;
++
++	while (!kthread_should_stop()) {
++		msleep_interruptible(MT_GPUFREQ_GOV_TICK_MS);
++		if (kthread_should_stop())
++			break;
++		if (!mt_gpufreq_gov_enable || !mt_gpufreq_ready)
++			continue;
++		if (mt_gpufreq_keep_opp_frequency_state ||
++		    mt_gpufreq_fixed_freq_volt_state ||
++		    mt_gpufreq_opp_max_frequency_state)
++			continue;	/* /proc frequency pinning wins */
++		if (mt_gpufreq_volt_enable_state == 0)
++			continue;
++		if (ged_dvfs_cal_gpu_utilization_fp == NULL)
++			continue;	/* mali not probed yet */
++
++		loading = 0;
++		block = 0;
++		idle = 0;
++		ged_dvfs_cal_gpu_utilization_fp(&loading, &block, &idle);
++		load = (int)loading;
++		if (load < 0)
++			load = 0;
++		if (load > 100)
++			load = 100;
++		pwr = mtk_get_vgpu_power_on_flag();
++
++		cur_idx = (int)mt_gpufreq_get_cur_freq_index();
++		if (cur_idx < 0 || cur_idx >= (int)mt_gpufreqs_num)
++			continue;
++
++		mt_gpufreq_gov_ticks++;
++		mt_gpufreq_gov_last_util = (unsigned int)load;
++		mt_gpufreq_gov_last_pwr = (unsigned int)pwr;
++		want_idx = cur_idx;
++
++		if (pwr == 0) {
++			mt_gpufreq_gov_low_cnt = 0;
++			mt_gpufreq_gov_idle_cnt++;
++			if (mt_gpufreq_gov_idle_cnt >= MT_GPUFREQ_GOV_IDLE_HOLD)
++				want_idx = (int)mt_gpufreqs_num - 1;
++		} else {
++			mt_gpufreq_gov_idle_cnt = 0;
++			want_idx = mt_gpufreq_gov_pick_idx(mt_gpufreqs[cur_idx].gpufreq_khz,
++							   (unsigned int)load);
++			if (want_idx > cur_idx) {
++				mt_gpufreq_gov_low_cnt++;
++				if (mt_gpufreq_gov_low_cnt < MT_GPUFREQ_GOV_DOWN_HOLD)
++					want_idx = cur_idx;
++			} else {
++				mt_gpufreq_gov_low_cnt = 0;
++			}
++		}
++
++		if (want_idx != cur_idx) {
++			if (mt_gpufreq_target((unsigned int)want_idx) == 0)
++				mt_gpufreq_gov_changes++;
++		}
++	}
++	return 0;
++}
++
+ /*
+  * Power table calculation
+  */
+@@ -2721,6 +2840,15 @@
+ 
+ 	rc = input_register_handler(&mt_gpufreq_input_handler);
+ #endif
++
++	mt_gpufreq_gov_task = kthread_create(mt_gpufreq_gov_task_fn, NULL, "mt_gpufreq_gov");
++	if (IS_ERR(mt_gpufreq_gov_task)) {
++		gpufreq_warn("fail to create mt_gpufreq_gov kthread\n");
++		mt_gpufreq_gov_task = NULL;
++	} else {
++		wake_up_process(mt_gpufreq_gov_task);
++		gpufreq_info("kernel GPU DVFS governor started\n");
++	}
+ 
+ #ifdef MT_GPUFREQ_LOW_BATT_VOLT_PROTECT
+ 	for (i = 0; i < mt_gpufreqs_num; i++) {
+@@ -3634,7 +3762,58 @@
+ }
+ 
+ #endif
++
++/*****************************
++ * show kernel GPU DVFS governor status
++ ******************************/
++static int mt_gpufreq_gov_proc_show(struct seq_file *m, void *v)
++{
++	seq_printf(m, "gpufreq kernel governor %s (ticks=%u changes=%u)\n",
++		   mt_gpufreq_gov_enable ? "enabled" : "disabled",
++		   mt_gpufreq_gov_ticks, mt_gpufreq_gov_changes);
++	seq_printf(m, "tick_ms=%d util_sat=%d target_util=%d down_hold=%d idle_hold=%d\n",
++		   MT_GPUFREQ_GOV_TICK_MS, MT_GPUFREQ_GOV_UTIL_SAT,
++		   MT_GPUFREQ_GOV_TARGET_UTIL, MT_GPUFREQ_GOV_DOWN_HOLD,
++		   MT_GPUFREQ_GOV_IDLE_HOLD);
++	seq_printf(m, "last_util=%u last_pwr=%u cur_idx=%u\n",
++		   mt_gpufreq_gov_last_util, mt_gpufreq_gov_last_pwr,
++		   mt_gpufreq_get_cur_freq_index());
++	return 0;
++}
+ 
++/***************************
++ * enable/disable kernel GPU DVFS governor
++ ****************************/
++static ssize_t mt_gpufreq_gov_proc_write(struct file *file, const char __user *buffer,
++					 size_t count, loff_t *data)
++{
++	char desc[32];
++	int len = 0;
++	int enable = 0;
++
++	len = (count < (sizeof(desc) - 1)) ? count : (sizeof(desc) - 1);
++	if (copy_from_user(desc, buffer, len))
++		return 0;
++	desc[len] = '\0';
++
++	if (kstrtoint(desc, 0, &enable) == 0) {
++		if (enable == 0) {
++			mt_gpufreq_gov_enable = 0;
++		} else if (enable == 1) {
++			if (!mt_gpufreq_gov_enable) {
++				mt_gpufreq_gov_enable = 1;
++				mt_gpufreq_gov_low_cnt = 0;
++				mt_gpufreq_gov_idle_cnt = 0;
++			}
++		} else {
++			gpufreq_warn("bad argument!! should be 0 or 1 [0: disable, 1: enable]\n");
++		}
++	} else
++		gpufreq_warn("bad argument!! should be 0 or 1 [0: disable, 1: enable]\n");
++
++	return count;
++}
++
+ #define PROC_FOPS_RW(name)							\
+ 	static int mt_ ## name ## _proc_open(struct inode *inode, struct file *file)	\
+ {									\
+@@ -3692,6 +3871,7 @@
+ PROC_FOPS_RW(gpufreq_input_boost);
+ #endif
+ PROC_FOPS_RW(gpufreq_lpt_enable);
++PROC_FOPS_RW(gpufreq_gov);
+ 
+ static int mt_gpufreq_create_procfs(void)
+ {
+@@ -3732,6 +3912,7 @@
+ 		PROC_ENTRY(gpufreq_input_boost),
+ #endif
+ 		PROC_ENTRY(gpufreq_lpt_enable),
++		PROC_ENTRY(gpufreq_gov),
+ 	};
+ 
+ 
+--- a/drivers/misc/mediatek/base/power/hps/v2/mt_hotplug_strategy_internal.h
++++ b/drivers/misc/mediatek/base/power/hps/v2/mt_hotplug_strategy_internal.h
+@@ -48,7 +48,15 @@
+ #define DEF_CPU_UP_THRESHOLD		(95)
+ #define DEF_CPU_UP_TIMES		(3)
+ #define DEF_CPU_DOWN_THRESHOLD		(85)
+-#define DEF_CPU_DOWN_TIMES		(1)
++/*
++ * M3X: stock value 1 hot-unplugs cores as soon as a single 40 ms HPS sample
++ * drops below 85% and makes the 8-core SoC stutter.  Hold a core offline
++ * decision for MAX_CPU_DOWN_TIMES samples (100 x 40 ms = 4 s of sustained
++ * low load) instead, so all 8 cores stay available during interaction while
++ * truly idle periods still get hotplug power savings (and suspend keeps
++ * offlining down to cpu0 via hps_freeze()).
++ */
++#define DEF_CPU_DOWN_TIMES		(MAX_CPU_DOWN_TIMES)
+ #define DEF_TLP_TIMES			(1)
+ 
+ #define EN_CPU_INPUT_BOOST		(1)
+--- a/drivers/misc/mediatek/base/power/hps/v2/mt_hotplug_strategy_procfs.c
++++ b/drivers/misc/mediatek/base/power/hps/v2/mt_hotplug_strategy_procfs.c
+@@ -87,8 +87,54 @@
+ 						   size_t count, loff_t *pos)
+ {
+ 	return hps_proc_uint_write(file, buffer, count, pos, lock_hps_ctxt, reset_unlock_hps_ctxt);
++}
++
++/*
++ * M3X: up_times / down_times index fixed-size history arrays
++ * (up_loads_history[MAX_CPU_UP_TIMES], down_loads_history[MAX_CPU_DOWN_TIMES]),
++ * so clamp writes to the array bounds.  Writing e.g. 100000 used to make
++ * hps_ctxt_reset_stas_nolock() write past the end of the array.
++ */
++static ssize_t hps_times_write(struct file *file, const char __user *buffer,
++			       size_t count, loff_t *pos, unsigned int max)
++{
++	char desc[32];
++	size_t len;
++	unsigned int var;
++	unsigned int *pv;
++
++	pv = (unsigned int *)((struct seq_file *)file->private_data)->private;
++	len = min(count, sizeof(desc) - 1);
++	if (copy_from_user(desc, buffer, len))
++		return 0;
++	desc[len] = '\0';
++	if (kstrtouint(desc, 0, &var)) {
++		hps_warn("%s(): bad argument\n", __func__);
++		return -EINVAL;
++	}
++	if (var < 1)
++		var = 1;
++	if (var > max)
++		var = max;
++	mutex_lock(&hps_ctxt.lock);
++	*pv = var;
++	hps_ctxt_reset_stas_nolock();
++	mutex_unlock(&hps_ctxt.lock);
++	return count;
+ }
+ 
++static ssize_t hps_up_times_proc_write(struct file *file, const char __user *buffer,
++				       size_t count, loff_t *pos)
++{
++	return hps_times_write(file, buffer, count, pos, MAX_CPU_UP_TIMES);
++}
++
++static ssize_t hps_down_times_proc_write(struct file *file, const char __user *buffer,
++					 size_t count, loff_t *pos)
++{
++	return hps_times_write(file, buffer, count, pos, MAX_CPU_DOWN_TIMES);
++}
++
+ #define RPOC_FOPS_OPEN_WRITE(_name, _open, _write)			\
+ 	static const struct file_operations _name = {			\
+ 		.owner		= THIS_MODULE,				\
+@@ -161,9 +207,9 @@
+ *                     - tlp_times
+ ***********************************************************/
+ PROC_FOPS_RW_UINT(up_threshold, hps_ctxt.up_threshold, hps_proc_uint_write_with_lock_reset);
+-PROC_FOPS_RW_UINT(up_times, hps_ctxt.up_times, hps_proc_uint_write_with_lock_reset);
++PROC_FOPS_RW_UINT(up_times, hps_ctxt.up_times, hps_up_times_proc_write);
+ PROC_FOPS_RW_UINT(down_threshold, hps_ctxt.down_threshold, hps_proc_uint_write_with_lock_reset);
+-PROC_FOPS_RW_UINT(down_times, hps_ctxt.down_times, hps_proc_uint_write_with_lock_reset);
++PROC_FOPS_RW_UINT(down_times, hps_ctxt.down_times, hps_down_times_proc_write);
+ PROC_FOPS_RW_UINT(input_boost_enabled, hps_ctxt.input_boost_enabled, hps_proc_uint_write_with_lock);
+ PROC_FOPS_RW_UINT(input_boost_cpu_num, hps_ctxt.input_boost_cpu_num, hps_proc_uint_write_with_lock);
+ PROC_FOPS_RW_UINT(rush_boost_enabled, hps_ctxt.rush_boost_enabled, hps_proc_uint_write_with_lock);
