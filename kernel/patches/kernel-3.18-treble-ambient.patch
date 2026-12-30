@@ -37337,3 +37337,376 @@ index 0000000..0223ed7
 +int tfa98xx_tapdet_report_check(struct tfa98xx *tfa98xx);
 +
 +#endif //__TFA_TAPDET_H__
+diff --git a/arch/arm64/boot/dts/mz6757_66_92_m.dts b/arch/arm64/boot/dts/mz6757_66_92_m.dts
+index 5b5883a..7a931c4 100644
+--- a/arch/arm64/boot/dts/mz6757_66_92_m.dts
++++ b/arch/arm64/boot/dts/mz6757_66_92_m.dts
+@@ -979,3 +979,92 @@
+ 		};
+ 	};
+ };
++
++/* Meizu M3X mBack / Goodix GF318M fingerprint (Microtrust TEEI) */
++&spi0 {
++	#address-cells = <1>;
++	#size-cells = <0>;
++
++	fingerprint@0 {
++		compatible = "goodix,goodix-fp";
++		reg = <0>;
++		spi-max-frequency = <8000000>;
++		netlink-event = <26>;
++		status = "okay";
++	};
++};
++
++&goodix_fp {
++	interrupt-parent = <&eintc>;
++	interrupts = <5 IRQ_TYPE_EDGE_RISING>;
++	status = "okay";
++	pinctrl-names = "default", "miso_spi", "miso_pullhigh", "miso_pulllow",
++			"reset_low", "reset_high", "ldo_disable", "ldo_enable";
++	pinctrl-0 = <&gf_state_default>;
++	pinctrl-1 = <&gf_state_miso_spi>;
++	pinctrl-2 = <&gf_state_miso_pullhigh>;
++	pinctrl-3 = <&gf_state_miso_pulllow>;
++	pinctrl-4 = <&gf_state_reset_low>;
++	pinctrl-5 = <&gf_state_reset_high>;
++	pinctrl-6 = <&gf_state_ldo_disable>;
++	pinctrl-7 = <&gf_state_ldo_enable>;
++};
++
++&pio {
++	gf_state_default: state_default {
++	};
++
++	gf_state_miso_spi: state_miso_spi {
++		pins_cmd_dat {
++			pins = <PINMUX_GPIO95__FUNC_SPI0_MI>;
++		};
++	};
++
++	gf_state_miso_pullhigh: state_miso_pullhigh {
++		pins_cmd_dat {
++			pins = <PINMUX_GPIO95__FUNC_GPIO95>;
++			slew-rate = <1>;
++			output-high;
++		};
++	};
++
++	gf_state_miso_pulllow: state_miso_pulllow {
++		pins_cmd_dat {
++			pins = <PINMUX_GPIO95__FUNC_GPIO95>;
++			slew-rate = <1>;
++			output-low;
++		};
++	};
++
++	gf_state_reset_low: state_reset_low {
++		pins_cmd_dat {
++			pins = <PINMUX_GPIO116__FUNC_GPIO116>;
++			slew-rate = <1>;
++			output-low;
++		};
++	};
++
++	gf_state_reset_high: state_reset_high {
++		pins_cmd_dat {
++			pins = <PINMUX_GPIO116__FUNC_GPIO116>;
++			slew-rate = <1>;
++			output-high;
++		};
++	};
++
++	gf_state_ldo_disable: state_ldo_disable {
++		pins_cmd_dat {
++			pins = <PINMUX_GPIO51__FUNC_GPIO51>;
++			slew-rate = <1>;
++			output-low;
++		};
++	};
++
++	gf_state_ldo_enable: state_ldo_enable {
++		pins_cmd_dat {
++			pins = <PINMUX_GPIO51__FUNC_GPIO51>;
++			slew-rate = <1>;
++			output-high;
++		};
++	};
++};
+diff --git a/arch/arm64/configs/mz6757_66_92_m_defconfig b/arch/arm64/configs/mz6757_66_92_m_defconfig
+index 2fc373f..a09e4c2 100644
+--- a/arch/arm64/configs/mz6757_66_92_m_defconfig
++++ b/arch/arm64/configs/mz6757_66_92_m_defconfig
+@@ -273,6 +273,11 @@ CONFIG_MTK_CHIP=y
+ CONFIG_MTK_DEVINFO_DRIVER_V2=y
+ CONFIG_GATOR_DRIVER=y
+ CONFIG_TRUSTONIC_TEE_SUPPORT=y
++CONFIG_MICROTRUST_TEE_SUPPORT=y
++CONFIG_MICROTRUST_TZ_DRIVER=y
++CONFIG_MICROTRUST_VFS_DRIVER=y
++CONFIG_MICROTRUST_FP_DRIVER=y
++CONFIG_MICROTRUST_KEYMASTER_DRIVER=y
+ CONFIG_TRUSTONIC_TRUSTED_UI=y
+ CONFIG_MTK_DRAM_LOG_STORE=y
+ CONFIG_MTK_DRAM_LOG_STORE_ADDR=0x0011DC00
+@@ -353,8 +358,8 @@ CONFIG_MTK_MRDUMP_KEY=y
+ CONFIG_INPUT_MISC=y
+ CONFIG_INPUT_UINPUT=y
+ CONFIG_MTK_FINGERPRINT_SUPPORT=y
+-CONFIG_MTK_FINGERPRINT_SELECT="FPC1145"
+-# CONFIG_FPC_FINGERPRINT is not set
++CONFIG_MTK_FINGERPRINT_SELECT="GF318M"
++CONFIG_GOODIX_FINGERPRINT=y
+ # CONFIG_SERIO is not set
+ # CONFIG_VT is not set
+ CONFIG_LEGACY_PTY_COUNT=16
+diff --git a/drivers/input/fingerprint/goodix/gf_spi_tee.c b/drivers/input/fingerprint/goodix/gf_spi_tee.c
+index ba7f6e6..a7e89a8 100644
+--- a/drivers/input/fingerprint/goodix/gf_spi_tee.c
++++ b/drivers/input/fingerprint/goodix/gf_spi_tee.c
+@@ -109,6 +109,11 @@ static unsigned bufsiz = (15 * 1024);
+ module_param(bufsiz, uint, S_IRUGO);
+ MODULE_PARM_DESC(bufsiz, "maximum data bytes for SPI message");
+ 
++/* TEE mode: skip REE SPI firmware probe by default (TA drives the chip) */
++static int gf_ree_fw_check = 0;
++module_param(gf_ree_fw_check, int, S_IRUGO);
++MODULE_PARM_DESC(gf_ree_fw_check, "run REE SPI firmware check in probe (default 0)");
++
+ #ifdef CONFIG_OF
+ static const struct of_device_id gf_of_match[] = {
+ 	{ .compatible = "mediatek,fingerprint", },
+@@ -673,6 +678,16 @@ static irqreturn_t gf_irq(int irq, void *handle)
+ }
+ 
+ 
++static void gf_report_key_click(struct gf_dev *gf_dev, unsigned int code)
++{
++	if (!gf_dev->input)
++		return;
++	input_report_key(gf_dev->input, code, 1);
++	input_sync(gf_dev->input);
++	input_report_key(gf_dev->input, code, 0);
++	input_sync(gf_dev->input);
++}
++
+ static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+ {
+ 	struct gf_dev *gf_dev = NULL;
+@@ -813,51 +828,89 @@ static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+ 			retval = -EFAULT;
+ 			break;
+ 		}
++		gf_debug(INFO_LOG, "%s: received key event key=%d, value=%d\n",
++				__func__, gf_key.key, gf_key.value);
++		/* Meizu ABI (Flyme libgf_hal): 1=BACK, 2=POWER, 4=HOME, 5=CAMERA */
++		if (gf_key.key == GF_KEY_BACK && gf_key.value == 0) {
++			gf_report_key_click(gf_dev, KEY_BACK);
++		} else if (gf_key.key == GF_KEY_HOME && gf_key.value == 0) {
++			gf_report_key_click(gf_dev, KEY_HOME);
++		} else if (gf_key.key == GF_KEY_POWER && gf_key.value == 1) {
++			gf_report_key_click(gf_dev, KEY_POWER);
++		} else if (gf_key.key == GF_KEY_CAPTURE && gf_key.value == 1) {
++			gf_report_key_click(gf_dev, KEY_CAMERA);
++		}
++		break;
+ 
+-		if (GF_KEY_HOME == gf_key.key) {
+-			key_event = GF_INPUT_HOME_KEY;
+-		} else if (GF_KEY_POWER == gf_key.key) {
+-			key_event = GF_INPUT_FF_KEY;
+-		} else if (GF_KEY_CAPTURE == gf_key.key) {
+-			key_event = GF_INPUT_CAMERA_KEY;
+-		} else {
+-			/* add special key define */
+-			key_event = GF_INPUT_OTHER_KEY;
++	case GF_IOC_NAV_EVENT:
++		{
++			u32 nav_event = 0;
++			if (copy_from_user(&nav_event, (void __user *)arg, sizeof(nav_event))) {
++				retval = -EFAULT;
++				break;
++			}
++			switch (nav_event) {
++			case 1:
++				gf_debug(INFO_LOG, "%s: nav finger up\n", __func__);
++				break;
++			case 2:
++				gf_debug(INFO_LOG, "%s: nav finger down\n", __func__);
++				break;
++			case 3:
++				gf_report_key_click(gf_dev, KEY_UP);
++				break;
++			case 4:
++				gf_report_key_click(gf_dev, KEY_DOWN);
++				break;
++			case 5:
++				gf_report_key_click(gf_dev, KEY_LEFT);
++				break;
++			case 6:
++				gf_report_key_click(gf_dev, KEY_RIGHT);
++				break;
++			case 7:
++				gf_report_key_click(gf_dev, KEY_VOLUMEDOWN);
++				break;
++			case 8:
++				gf_report_key_click(gf_dev, KEY_CHAT);
++				break;
++			case 9:
++				gf_report_key_click(gf_dev, KEY_SEARCH);
++				break;
++			case 10:
++				gf_report_key_click(gf_dev, KEY_VOLUMEUP);
++				break;
++			default:
++				gf_debug(ERR_LOG, "%s: not support nav event: %d\n", __func__, nav_event);
++				break;
++			}
+ 		}
+-		gf_debug(INFO_LOG, "%s: received key event[%d], key=%d, value=%d\n",
+-				__func__, key_event, gf_key.key, gf_key.value);
+-
+-		if ((GF_KEY_POWER == gf_key.key || GF_KEY_CAPTURE == gf_key.key) && (gf_key.value == 1)) {
+-			input_report_key(gf_dev->input, key_event, 1);
+-			input_sync(gf_dev->input);
+-			input_report_key(gf_dev->input, key_event, 0);
+-			input_sync(gf_dev->input);
+-		} else if (GF_KEY_UP == gf_key.key) {
+-			input_report_key(gf_dev->input, GF_NAV_UP_KEY, 1);
+-			input_sync(gf_dev->input);
+-			input_report_key(gf_dev->input, GF_NAV_UP_KEY, 0);
+-			input_sync(gf_dev->input);
+-		} else if (GF_KEY_DOWN == gf_key.key) {
+-			input_report_key(gf_dev->input, GF_NAV_DOWN_KEY, 1);
+-			input_sync(gf_dev->input);
+-			input_report_key(gf_dev->input, GF_NAV_DOWN_KEY, 0);
+-			input_sync(gf_dev->input);
+-		} else if (GF_KEY_RIGHT == gf_key.key) {
+-			input_report_key(gf_dev->input, GF_NAV_RIGHT_KEY, 1);
+-			input_sync(gf_dev->input);
+-			input_report_key(gf_dev->input, GF_NAV_RIGHT_KEY, 0);
+-			input_sync(gf_dev->input);
+-		} else if (GF_KEY_LEFT == gf_key.key) {
+-			input_report_key(gf_dev->input, GF_NAV_LEFT_KEY, 1);
+-			input_sync(gf_dev->input);
+-			input_report_key(gf_dev->input, GF_NAV_LEFT_KEY, 0);
+-			input_sync(gf_dev->input);
+-		} else if ((GF_KEY_POWER != gf_key.key) && (GF_KEY_CAPTURE != gf_key.key)) {
+-			input_report_key(gf_dev->input, key_event, gf_key.value);
+-			input_sync(gf_dev->input);
++		break;
++
++	case GF_IOC_REMOVE:
++		gf_debug(INFO_LOG, "%s: GF_IOC_REMOVE ======\n", __func__);
++		break;
++
++	case GF_IOC_CHIP_INFO:
++		{
++			struct gf_chip_info info;
++			memset(&info, 0, sizeof(info));
++			if (copy_to_user((void __user *)arg, &info, sizeof(info))) {
++				retval = -EFAULT;
++				break;
++			}
++			gf_debug(INFO_LOG, "%s: GF_IOC_CHIP_INFO ======\n", __func__);
+ 		}
+ 		break;
+ 
++	case GF_IOC_C_MODULE_INFO:
++		gf_debug(INFO_LOG, "%s: GF_IOC_C_MODULE_INFO ======\n", __func__);
++		break;
++
++	case GF_IOC_S_MODULE_INFO:
++		gf_debug(INFO_LOG, "%s: GF_IOC_S_MODULE_INFO ======\n", __func__);
++		break;
++
+ 	case GF_IOC_ENTER_SLEEP_MODE:
+ 		gf_debug(INFO_LOG, "%s: GF_IOC_ENTER_SLEEP_MODE ======\n", __func__);
+ 		break;
+@@ -1609,10 +1662,14 @@ static int gf_probe(struct spi_device *spi)
+ 
+ 	/* check firmware Integrity */
+ #ifdef SUPPORT_REE_SPI
+-	status = gf_init_flash_fw(gf_dev);
+-	if (status == -ERR_NO_SENSOR) {
+-		gf_debug(ERR_LOG, "%s, no goodix sensor.\n", __func__);
+-		goto err_fw;
++	if (gf_ree_fw_check) {
++		status = gf_init_flash_fw(gf_dev);
++		if (status == -ERR_NO_SENSOR) {
++			gf_debug(ERR_LOG, "%s, no goodix sensor.\n", __func__);
++			goto err_fw;
++		}
++	} else {
++		gf_debug(INFO_LOG, "%s, skip REE SPI fw check (TEE mode)\n", __func__);
+ 	}
+ #endif
+ 
+@@ -1689,6 +1746,11 @@ static int gf_probe(struct spi_device *spi)
+ 	__set_bit(GF_NAV_RIGHT_KEY, gf_dev->input->keybit);
+ 	__set_bit(GF_NAV_LEFT_KEY, gf_dev->input->keybit);
+ 	__set_bit(GF_INPUT_CAMERA_KEY, gf_dev->input->keybit);
++	__set_bit(KEY_HOME, gf_dev->input->keybit);
++	__set_bit(KEY_VOLUMEUP, gf_dev->input->keybit);
++	__set_bit(KEY_VOLUMEDOWN, gf_dev->input->keybit);
++	__set_bit(KEY_CHAT, gf_dev->input->keybit);
++	__set_bit(KEY_SEARCH, gf_dev->input->keybit);
+ 
+ 	gf_dev->input->name = GF_INPUT_NAME;
+ 	if (input_register_device(gf_dev->input)) {
+diff --git a/drivers/input/fingerprint/goodix/gf_spi_tee.h b/drivers/input/fingerprint/goodix/gf_spi_tee.h
+index 4131839..9b7c4b1 100644
+--- a/drivers/input/fingerprint/goodix/gf_spi_tee.h
++++ b/drivers/input/fingerprint/goodix/gf_spi_tee.h
+@@ -51,11 +51,11 @@ int gf_spi_write_byte_ree(u16 addr, u8 value);
+ 
+ typedef enum gf_key_event {
+ 	GF_KEY_NONE = 0,
+-	GF_KEY_HOME,
+-	GF_KEY_POWER,
+-	GF_KEY_MENU,
+-	GF_KEY_BACK,
+-	GF_KEY_CAPTURE,
++	GF_KEY_BACK,	/* Meizu ABI: 1 = BACK (emit on value 0) */
++	GF_KEY_POWER,	/* 2 = POWER (emit on value 1) */
++	GF_KEY_MENU,	/* 3 = MENU */
++	GF_KEY_HOME,	/* 4 = HOME (emit on value 0) */
++	GF_KEY_CAPTURE,	/* 5 = CAMERA (emit on value 1) */
+ 	GF_KEY_UP,
+ 	GF_KEY_DOWN,
+ 	GF_KEY_RIGHT,
+@@ -76,6 +76,19 @@ enum gf_netlink_cmd {
+ 	GF_NETLINK_SCREEN_ON
+ };
+ 
++/* Meizu goodix_fp ioctl payloads */
++struct gf_chip_info {
++	u8 data[8];
++};
++
++struct gf_c_module_info {
++	u8 data[18];
++};
++
++struct gf_s_module_info {
++	u8 data[111];
++};
++
+ struct gf_ioc_transfer {
+ 	u8 cmd;    /* spi read = 0, spi  write = 1 */
+ 	u8 reserved;
+@@ -106,6 +119,13 @@ struct gf_ioc_transfer {
+ /*goodix SMT*/
+ #define GF_IOC_FTM		_IOR(GF_IOC_MAGIC, 12, u8)
+ 
++/* Meizu mBack / TEE ABI (matches Flyme libgf_hal ioctl codes) */
++#define GF_IOC_REMOVE		_IO(GF_IOC_MAGIC, 12)
++#define GF_IOC_CHIP_INFO	_IOR(GF_IOC_MAGIC, 13, struct gf_chip_info)
++#define GF_IOC_NAV_EVENT	_IOW(GF_IOC_MAGIC, 14, u32)
++#define GF_IOC_C_MODULE_INFO	_IOW(GF_IOC_MAGIC, 0x12, struct gf_c_module_info)
++#define GF_IOC_S_MODULE_INFO	_IOW(GF_IOC_MAGIC, 0x13, struct gf_s_module_info)
++
+ 
+ 
+ /* for SPI REE transfer */
