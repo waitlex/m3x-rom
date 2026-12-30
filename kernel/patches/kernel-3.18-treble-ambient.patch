@@ -37496,7 +37496,7 @@ index 2fc373f..a09e4c2 100644
  # CONFIG_VT is not set
  CONFIG_LEGACY_PTY_COUNT=16
 diff --git a/drivers/input/fingerprint/goodix/gf_spi_tee.c b/drivers/input/fingerprint/goodix/gf_spi_tee.c
-index ba7f6e6..a8d71cf 100644
+index ba7f6e6..f25b1fd 100644
 --- a/drivers/input/fingerprint/goodix/gf_spi_tee.c
 +++ b/drivers/input/fingerprint/goodix/gf_spi_tee.c
 @@ -109,6 +109,11 @@ static unsigned bufsiz = (15 * 1024);
@@ -37533,17 +37533,24 @@ index ba7f6e6..a8d71cf 100644
  #ifdef SUPPORT_REE_SPI
  	struct gf_ioc_transfer ioc;
  	u8 *transfer_buf = NULL;
-@@ -813,51 +827,89 @@ static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+@@ -813,51 +827,96 @@ static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
  			retval = -EFAULT;
  			break;
  		}
 +		gf_debug(INFO_LOG, "%s: received key event key=%d, value=%d\n",
 +				__func__, gf_key.key, gf_key.value);
-+		/* Meizu ABI (Flyme libgf_hal): 1=BACK, 2=POWER, 4=HOME, 5=CAMERA */
-+		if (gf_key.key == GF_KEY_BACK && gf_key.value == 0) {
-+			gf_report_key_click(gf_dev, KEY_BACK);
-+		} else if (gf_key.key == GF_KEY_HOME && gf_key.value == 0) {
-+			gf_report_key_click(gf_dev, KEY_HOME);
++		/* Meizu ABI (Flyme libgf_hal): 1=BACK, 2=POWER, 4=HOME, 5=CAMERA.
++		 * HAL sends matching value=1 (down) / value=0 (up) events for
++		 * BACK and HOME; forward both edges so HOME triggers when the
++		 * long-press threshold is reached instead of on finger lift. */
++		if (gf_key.key == GF_KEY_BACK || gf_key.key == GF_KEY_HOME) {
++			unsigned int code = (gf_key.key == GF_KEY_BACK) ?
++					    KEY_BACK : KEY_HOME;
++			if (gf_dev->input) {
++				input_report_key(gf_dev->input, code,
++						 gf_key.value ? 1 : 0);
++				input_sync(gf_dev->input);
++			}
 +		} else if (gf_key.key == GF_KEY_POWER && gf_key.value == 1) {
 +			gf_report_key_click(gf_dev, KEY_POWER);
 +		} else if (gf_key.key == GF_KEY_CAPTURE && gf_key.value == 1) {
@@ -37663,7 +37670,7 @@ index ba7f6e6..a8d71cf 100644
  	case GF_IOC_ENTER_SLEEP_MODE:
  		gf_debug(INFO_LOG, "%s: GF_IOC_ENTER_SLEEP_MODE ======\n", __func__);
  		break;
-@@ -1609,10 +1661,14 @@ static int gf_probe(struct spi_device *spi)
+@@ -1609,10 +1668,14 @@ static int gf_probe(struct spi_device *spi)
  
  	/* check firmware Integrity */
  #ifdef SUPPORT_REE_SPI
@@ -37682,7 +37689,7 @@ index ba7f6e6..a8d71cf 100644
  	}
  #endif
  
-@@ -1689,6 +1745,11 @@ static int gf_probe(struct spi_device *spi)
+@@ -1689,6 +1752,11 @@ static int gf_probe(struct spi_device *spi)
  	__set_bit(GF_NAV_RIGHT_KEY, gf_dev->input->keybit);
  	__set_bit(GF_NAV_LEFT_KEY, gf_dev->input->keybit);
  	__set_bit(GF_INPUT_CAMERA_KEY, gf_dev->input->keybit);
@@ -37749,3 +37756,22 @@ index 4131839..9b7c4b1 100644
  
  
  /* for SPI REE transfer */
+diff --git a/drivers/mmc/host/mediatek/rpmb/drrpmb/public/drrpmb_Api.h b/drivers/mmc/host/mediatek/rpmb/drrpmb/public/drrpmb_Api.h
+--- a/drivers/mmc/host/mediatek/rpmb/drrpmb/public/drrpmb_Api.h
++++ b/drivers/mmc/host/mediatek/rpmb/drrpmb/public/drrpmb_Api.h
+@@ -56,6 +56,7 @@
+  */
+ #define RPMB_MULTI_BLOCK_ACCESS 1
+ 
++#ifndef MAX_RPMB_TRANSFER_BLK
+ #if RPMB_MULTI_BLOCK_ACCESS
+ #define MAX_RPMB_TRANSFER_BLK (16)
+ #define MAX_RPMB_REQUEST_SIZE (512*MAX_RPMB_TRANSFER_BLK) /* 8KB(16blks) per requests. */
+@@ -63,6 +64,7 @@
+ #define MAX_RPMB_TRANSFER_BLK (1)
+ #define MAX_RPMB_REQUEST_SIZE (512*MAX_RPMB_TRANSFER_BLK) /* 512B(1blks) per requests. */
+ #endif
++#endif
+ 
+ typedef struct {
+ 	uint8_t frame[MAX_RPMB_REQUEST_SIZE];
