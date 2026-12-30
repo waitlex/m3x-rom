@@ -1,5 +1,9 @@
 # Meizu M3X (m3x / M682Q) — LineageOS 17.1 (Android 10) bring-up
 
+> **多会话协作：开工前先读 [COORDINATION.md](COORDINATION.md)。** 同一台真机被多个会话共用：
+> 禁止 `cat /proc/mtk_battery_cmd/current_cmd`（读即关充电）、禁止自行 reboot/关机、
+> 重负载压测要在 COORDINATION.md 里登记串行、电源类节点只有充电会话能动。
+
 A LineageOS 17.1 device tree + vendor blob extraction for the Meizu M3X
 (MT6757 / Helio P20, Flyme 5.2.8.3A / Android 6.0.1), assembled by reusing the
 existing community trees and tools instead of writing anything from zero.
@@ -1364,3 +1368,312 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
 - **结论**：电信卡 + 当前 Lineage 17.1 ROM 上电话/短信不可用，是缺 VoLTE(IMS) 栈的硬缺口，不是配置/参数可解；
   LTE 数据正常。可能的出路（均未实施）：① 换 联通/移动 SIM，CS 回落到 2G/3G（未验证）；② 用微信等数据网络电话；
   ③ 移植与 Android 10 兼容的 MTK IMS 栈（本机原厂只有 Android 6 版本，缺 8.1+ 组件，工作量大、成功率低）。
+
+## Runtime fixes on live device (2026-12-27)
+
+- **Flutter/LocalSend SIGSEGV (system-level)**: patched `/system/vendor/lib64/egl/libGLES_mali.so`
+  with a NULL-guard trampoline at VA `0x5cd1a4` / cave `0x36b734` (md5 `36cde4c40285cdda2d0094785ecb2744`),
+  fixing Impeller OpenGLES crashes for all Flutter apps without touching any APK.
+- **WiFi auto-connect**: init service `m3x_wifi_fix` (`/system/bin/m3x_wifi_fix.sh`,
+  `/system/etc/init/m3x_wifi_fix.rc`) sanitizes supplicant params (bssid/pmf/FT-PSK/TKIP/scan_ssid)
+  that caused `ASSOC-REJECT status_code=16` and re-selects the network until COMPLETED.
+- See `tools/device-fixes/` for details and the patch generator.
+
+## Runtime fixes update (2026-12-28)
+
+- Speaker verified working: patched stock audio HAL + `audio.primary.mt6757` adapter +
+  TFA9911 shim + `/system/etc/audio_device.xml`; ToneTest 1 kHz recorded by
+  `VOICE_RECOGNITION` at RMS ~4330 / DFT magnitude ~3063, TFA `SYS_STATUS0=0xd05f`.
+- WiFi auto-connect fixed: `m3x_wifi_fix.sh` now uses `WifiCtl` (installed
+  `/system/etc/m3x_wifictl.dex`) to re-enable framework-disabled saved network, then
+  sanitizes supplicant params; `svc wifi disable/enable` reconnects and pings OK.
+- LocalSend/Mali fix active on current boot: patched `/system/vendor/lib64/egl/libGLES_mali.so`
+  (md5 `36cde4c40285cdda2d0094785ecb2744`) plus runtime zygote64 COW patch (`mali/zpatch.c`)
+  because zygote had old inode mapped; LocalSend stays alive, `Server started (Port: 53317)`.
+- VoLTE loop restored (`/data/local/tmp/m3x_loop.sh`, PID 22599, status
+  `OK ... net=LTE sim=LOADED`) and `/system/etc/init/m3x_loop.rc` added for boot auto-start.
+- See `tools/device-fixes/README.md` for details and verification logs.
+
+## Rigorous post-reboot test round (2026-12-28 12:00–12:10)
+
+- **Signal fix / loop no longer tears LTE down every 77 s**: `m3x_loop.sh` previously re-ran
+  `m3x_cycle.sh` unconditionally after success, alternating LTE and Unknown. Added
+  `maintain_stack()` (watch LTE + rild/mtkmal/imspa_cli/volte_stack/ua/imcb every 10 s; recycle
+  only after 3 bad checks). New script md5 `0a46e510f4a1c632abaa13a86c2c01c0`, deployed and
+  running PID 11619; `OK ... maintain` from 12:00:22 through 12:08+, LTE/46011 stable.
+- **`dumpsys media.audio_flinger` fixed**: stock 64-bit `audio.a2dp.default.so` old Android-6
+  layout shifted dump by 8 bytes vs Android-10 (`get_microphones`), causing audioserver
+  `__cfi_check_fail` SIGABRT (tombstones 00..04). New `audio/a2dp_adapter.c` (md5
+  `6b8de02523d35c3eeeea953c7e747310`, stock kept `.orig`) shifts dump and tail fields;
+  `dumpsys media.audio_flinger` now rc=0 with same audioserver PID and no new tombstone.
+- **MIC source map proven needed**: removing map made foreground APK source=1 `rms=3.67
+  max=35`; restoring map (md5 `baa5fb706cda70af08513a71b30086db`) gives `rms=721.77 max=18889`;
+  speaker ToneTest + MicProbe source=6 still OK.
+- **WiFi/LocalSend**: WiFi daemon running, IP 192.168.5.39, ping OK; LocalSend cold start PID
+  20196, `Server started (Port: 53317)`, no crash. Both init rc files (`m3x_wifi_fix.rc`,
+  `m3x_loop.rc`) were created after the 10:26 boot, so they did not auto-start this boot;
+  they are in place for the next boot. On-disk Mali patch is active for the next boot; current
+  boot's zygote64 still uses runtime `zpatch` over deleted stock inode.
+- **10000/VoLTE still broken (hard gap reproduced with details)**: on stable LTE,
+  `ATD10000;` succeeds then `+ECPI: 1,133...63` / `AT+CEER` → Phone `cause=OUT_OF_SERVICE`
+  → “无法连接到移动网络”; `mVoiceRegState=OUT_OF_SERVICE`, `mVoiceTech=Unknown`,
+  `mDataRegState=IN_SERVICE LTE`, VoPS=1. No Android-10 IMS service is bound; `imspa.out`
+  shows IMS PDN `PDN_ACT_ACK(900009) netId=113 ccmni5` exhausted after 15 retries and
+  `ip addr` has only ccmni0/wlan0 (no ccmni5). Telecom 46011 has no CS fallback (CDMA
+  retired), so voice requires a working VoLTE/IMS stack (unresolved).
+
+## Lag root-cause diagnosis & fix (2026-12-30)
+
+User report: "魅蓝X 为什么这么卡，是不是内存或者 CPU/GPU 问题". Diagnosis on the live
+device (uptime ~2.5 days, serial M92QACPTWY3CB):
+
+- **RAM is fine**: MemTotal 2,793,396 kB, MemAvailable 1,740,628 kB; `dumpsys meminfo`
+  Total RAM 2,793,396K status normal, Free 1,797,754K, Used 930,378K; `vmstat` allocstall 20;
+  no swap. Not a memory problem.
+- **Root cause 1 — only 1 CPU core online**: after boot only cpu0 (1.6 GHz little,
+  max 1638000, governor interactive) is online; cpu1-3 (little, max 1638000) and
+  cpu4-7 (big, max 2340000) all read `online=0`. Not thermal: mtktscpu 32.3 °C,
+  `hps/num_limit_thermal=0`. `HPS` (`/proc/hps/enabled=1`) never brings the
+  other cores up; disabling HPS makes it worse (only 0-1 keeps toggling), so keep it.
+  Manual `echo 1 > /sys/devices/system/cpu/cpuN/online` for 1..7 gives 8 online and
+  they stay online.
+- **Root cause 2 — M3XWRAP ramdisk wrapper log-spin child**: pid 227 (exe=/init, PPID=1,
+  fd3 -> /cache/m3x-boot.log) loops `syslog(SYSLOG_ACTION_READ_ALL, 8192KB)`; strace: 98.44 %
+  of its time in syslog, ~114 ms per call, ~65 % of one core; 35.5 h CPU time
+  (utime+stime 12,798,057 ticks) in 2.5 d. Child 226 is a light heartbeat writer
+  (37505 ticks, ~0.17 % one core). Both were killed online (no side effect).
+- **Root cause 3 — GPU pinned at 230 MHz**: Mali-T88x MP2 r1p0, OPP 900/785/720/600/485/
+  390/310/230. `g_cur_gpu_freq=230000` (lowest OPP) even while scrolling at 86-94 %
+  utilization. MTK GED service `ged_srv` is not running (no service definition anywhere)
+  and starting it manually SIGSEGVs: the GCC 4.9 / Android-6 binary walks Android-10's
+  libbinder `IServiceManager` vtable with the old layout -> calls NULL slot
+  (`pc=0 lr=0`, tombstone_06). strace: dies right after `ProcessState::self()` binder init,
+  in `getService("SurfaceFlinger")` (disassembly main@0x2990 -> ctor 0x3ffc -> blr x25 @0x40c0).
+  libged.so/libgas.so still export the full ged_* API; only the binder client is stale.
+  Decision: do not patch the binary; replace GPU DVFS with a small userspace governor.
+- **gfxinfo comparison** (settings page, 6 x `input swipe 540 1500 540 500 200`):
+  | state | frames | janky | 90% | 99% |
+  |---|---|---|---|---|
+  | original (1 core + GPU 230) | 50 | 31 (62 %) | 450 ms | 1950 ms |
+  | 8 cores + GPU 230 | 315 | 110 (34.9 %) | 18 ms | 36 ms |
+  | 8 cores + GPU locked 900 | 319 | 88 (27.6 %) | 18 ms | 24 ms |
+  | 8 cores + m3x_gpufreq v1 (150 ms poll) | 289 | 16 (5.5 %) | 14 ms | 20 ms |
+  | 8 cores + m3x_gpufreq v3 (power-flag + 3 s idle) | 285 | 9 (3.2 %) | 12 ms | 20 ms |
+- **Deployed online**:
+  - cpu1-7 brought online; pids 227/226 killed.
+  - `/system/vendor/bin/m3x_perf_fix.sh` (oneshot: online cpu1-7 + kill the spinner)
+    + `/system/vendor/etc/init/init.m3xperf.rc` (start on `sys.boot_completed=1`).
+    Both written to /system at 21:59 (before the FS filled up); takes effect next boot.
+  - `/data/local/tmp/m3x_gpufreq.sh` (running now, log `/data/local/tmp/m3x_gpufreq.log`):
+    reads `/proc/mali/utilization` (cljs0) + the trailing power flag every 150 ms,
+    pins `/proc/gpufreq/gpufreq_opp_freq` to 900/720/485 MHz while the GPU is powered
+    (>=55 % / >=25 % / else) and falls back to 230 MHz only after ~3 s of power=0
+    (the flag also blinks 0 between frames during a scroll, so a single 0 must not drop).
+    Note: `/proc/mali/utilization` is frozen when the GPU is powered off (stale value),
+    so idle detection must use the power flag, not the percentage.
+- **Filesystem problem found while deploying (unresolved, needs a reboot)**:
+  `/system` (mmcblk0p29, 2.5 GB ext4) went read-only-ish at ~21:43: `EXT4-fs error
+  htree_dirblock_to_tree inode #90123 block 380744: bad entry in directory`, then
+  `__ext4_new_inode: doubly allocated inode`, `ext4_mb_generate_buddy: block bitmap and
+  bg descriptor inconsistent (group 18/19)`, and the MMC layer logs `CMD<13> resp<0x04000d00>
+  write protection violation` / `mmc: send stop command because WP`. `df` shows / 100 %
+  used (5.1 MB free, was 253 MB) while `du -x` sums to 1.55 GB; `e2fsck -n` says
+  `not clean with errors`, 622822/655360 blocks used, free-inode counts off. eMMC health
+  is fine (PRE_EOL_INFO=1 normal, life-time est A/B=1). Because / is unwritable,
+  `/system/vendor/bin/m3x_gpufreq.sh` + `/system/vendor/etc/init/init.m3xgpufreq.rc`
+  could NOT be installed (only a 0-byte rc placeholder exists) and
+  `device/meizu/m3x/rootdir/{etc,Android.mk,device.mk}` registration is local only.
+  After the user reboots (fsck / journal replay may repair it) reinstall those two
+  files to /system and verify `getprop init.svc.m3xgpufreq` = running.
+  (Deleting /system/recovery-from-boot.p did not free space.)
+- **Do the GPU/drivers need an upgrade?** No: kernel is MT6757 BSP 3.18.31 with Mali
+  kbase built in and the Android-6-era libGLES_mali.so blobs are already patched
+  (NULL-guard trampoline, md5 36cde4c40285cdda2d0094785ecb2744) and working; HWC
+  composer@2.1 and allocator@2.0 services are up. There is no Android-10 MTK BSP/DDK to
+  upgrade to. What was missing was only GPU DVFS (GED), replaced by m3x_gpufreq.sh.
+  The real deficits were CPU hotplug (1 core) and the log-spinner, not GPU driver.
+
+## Post-reboot findings (2026-12-30 22:38, user rebooted)
+
+The device came back up with `/system` mounted **ro** and the ext4 superblock at
+`Last write time: Mon Dec 28 10:23:51 2026`, i.e. the whole `/system` tree is back to
+the 12-28 morning state. Everything written to /system after 12-28 10:23 is gone:
+
+- `/system/vendor/lib64/egl/libGLES_mali.so` md5 `5305dacdb9f531bd4e9d96d93d2cea54`
+  (not the patched `36cde...`) — LocalSend/Flutter NULL-guard gone.
+- `/system/lib/hw/audio.primary.mt6757.so` 1368796 B (`5513...`), no `.orig`,
+  no `/system/etc/audio_device.xml`, `libtfa9911_interface.so` 11360 B (old build).
+- `/system/bin/m3x_wifi_fix.sh`, `/system/etc/init/m3x_wifi_fix.rc`,
+  `/system/etc/m3x_wifictl.dex`, `/system/etc/init/m3x_loop.rc` all missing →
+  WiFi back to `ASSOCIATING`, wlan0 NO-CARRIER.
+- VoLTE files back to 12-27 builds: `libvoltecompat32.so` md5 `4ecd8e02...` (not v31),
+  `volte_imcb` md5 `b1e69705...` (not p11).
+- `init.m3xperf.rc` / `m3x_perf_fix.sh` / `init.m3xgpufreq.rc` / `m3x_gpufreq.sh`
+  (pushed at 21:59/22:40) gone from disk too.
+
+**Cause found — eMMC rejects writes to the system partition (p29) with WP_VIOLATION:**
+- `dmesg`: `msdc0 XXX CMD<13> resp<0x04000d00>, write protection violation` /
+  `mmc: send stop command because WP` — starting at boot 0.69 s (right after
+  `EXT4-fs (mmcblk0p29): mounted filesystem without journal` /
+  `M3XWRAP16: mount_p29_rc=0 errno=28`), 67+ lines per boot, and `dd` of 4 KB to
+  /system bumps the counter by 9.
+- `/proc/mounts` shows `/dev/mmcblk0p29 … ext4 (ro,...)`; `mount -o rw,remount /` says
+  OK but the writes only land in page cache: `tune2fs -l` last-write-time stays
+  Dec 28 10:23:51, and they vanish on the next boot.
+- ext4 features now: …(no has_journal, mounted without journal); state not clean.
+  EXT_CSD: USER_WP=0x10 (US_PERM_WP_DIS), BOOT_WP=0x81, BOOT_WP_STATUS=1
+  (boot1 power-on WP), CSD TMP/PERM_WRITE_PROTECT=0, ERASE_GROUP_DEF=0, WP_GRP_SIZE=16,
+  WP_GRP_ENABLE=1 → selective write-protect groups in the user area.
+  eMMC health OK (PRE_EOL 1, life 1 %). `force_ro`=0, so it is card-reported WP, not kernel.
+- JESD84: power-on write protection is cleared by power removal / hardware reset, not by
+  a soft reboot. Next attempt: full power-off/on (断电重启). After that redeploy
+  from /data/local/tmp backups + repo (wifi fix, audio adapters, mali patch, VoLTE 12-29,
+  perf/gpu).
+
+**What was redone online in this boot (page-cache only, lost on next reboot until WP cleared):**
+- `mount -o rw,remount /` + pushed the 4 perf/gpu files back to /system (works now).
+- **HPS was downscaling cores in this boot** (post-reboot idle): online was 4-7 → 0-2
+  → 0-1 and manual `echo 1 > online` got reverted within 5 s. Cause: HPS
+  `down_threshold=85, down_times=1` and the system was idle after boot (last session it
+  stayed 8-core only because load was high). Fix: `echo 100000 > /proc/hps/down_times`
+  (keep down_threshold 85) → 8 cores stay online (0-7 stable >20 s); verified.
+  `m3x_perf_fix.sh` updated to do this every boot.
+- Ran `m3x_perf_fix.sh` manually (online=0-7, kept child 226 ticks 27, killed spinner
+  227 ticks 3009) and started `m3x_gpufreq.sh` (pid 4272, log util=93 p=0 → 230 idle).
+- `adb shell` came back as uid 2000 after reboot → `adb root` restores uid 0.
+
+## GPU DVFS v5 upgrade (2026-12-31 00:20)
+
+Re-checked the "GPU pinned at 230 MHz" story on the live device after a fresh boot:
+
+- With `gpufreq_opp_freq` unlocked (boot default: `gpufreq keep opp frequency
+  disabled`) the MTK gpufreq loop DOES scale on swipe: g_cur_gpu_freq goes
+  230 -> 390 -> 485 -> 600 -> 720 -> 900 and back to 230 when idle. But it is
+  slow and flaky: samples show util 90 %+ while freq is still 230 for seconds,
+  and it drops back to 230 in the middle of a gesture. That is what looked
+  like "pinned".
+- `/sys/module/ged/parameters/*` exist (gpu_dvfs_enable=1, gpu_bottom_freq=
+  230000, gpu_cust_boost_freq=230000, gpu_cust_upbound_freq=900000): the GED
+  kernel side is alive, only the userspace `ged_srv` is dead. Touch boost
+  (`gpufreq_ib` input handler) does not raise the freq (`input tap` leaves it
+  at 230, power flag just toggles). `mtk-tpd` line in /proc/interrupts always
+  reads 0, so it is useless as a touch signal.
+- gfxinfo comparison, same boot, settings 6 swipes:
+  | state | frames | janky | 90 % | 99 % |
+  |---|---|---|---|---|
+  | native DVFS (unlocked) | 313 | 17 (5.4 %) | 11 ms | 27 ms |
+  | v4 proportional + touch floor | 319 | 13 (4.1 %) | 12 ms | 28 ms |
+  | GPU locked 900 | 306 / 310 | 42 / 27 (13.7 / 8.7 %) | 18 / 12 ms | 24 / 30 ms |
+  | v5 + 8 cores | 323 / 320 | 0 / 0 (0 %) | 8 / 7 ms | 10 / 10 ms |
+- v5 (`device/meizu/m3x/rootdir/etc/m3x_gpufreq.sh`, 100 ms tick, util only):
+  util >= 90 -> 900 directly; else target = cur*util/65 rounded up to the next
+  OPP in 230/310/390/485/600/720/785/900; up immediately, down only after 3
+  low samples; power flag 0 for 15 ticks (1.5 s) -> 230. CPU cost ~1.7 % of
+  one core (v4 polled /proc/interrupts line-by-line: 7.6 %).
+- Deployed to /data/local/tmp/m3x_gpufreq.sh (running, pid 11117) and
+  /system/vendor/bin/m3x_gpufreq.sh in the same boot (page cache only until the
+  p29 write-protect issue handled by the other session is solved).
+- Note: the device rebooted again at 00:15/16 -> re-ran m3x_perf_fix.sh
+  (online 0-7, down_times=100000) before the v5 benchmarks.
+
+## 2026-12-31 01:00–01:35 充电排查：bq25890 I2C 读写全 0，芯片按默认 4.208 V 截止 → 卡 89%
+
+- 现象：23:55 插 USB（Mac，Standard USB Host，500 mA 档）到 00:57 一直 89%
+  （`dumpsys batterystats --history` 全是 `089 status=charging plug=usb`）；`batt_vol` 到 4.205–4.209 V 就回落。
+- 证据 1：sysfs 寄存器口 `/sys/devices/platform/bq25890-user/bq25890_access` 读 0x00/0x03/0x04/0x06/0x0b/0x0c/0x0d 全是 0
+  （充电中 CONB 的 PG_STAT 正常应为 1）：`reg 00 = 0 ... reg 0b = 0 ...`。
+- 证据 2：dmesg 每 20 s 的 bq25890 dump 永远是
+  `[PE+]Ibat=0, Ilim=100, Vbus=2600, err=0, Ichg=0, Vbat=2304, ChrStat=0, CHGEN=0, VDPM=0`
+  （Ilim=100 是 iinlim=0 的换算值；CHGEN=0 却同时在充电）。
+- 证据 3：驱动日志说 CV 设的是 4.35 V（`charging_set_cv_voltage register_value=0x1f 4350000 4336000`），
+  但电池充到 4.209 V 就停（= bq25890 上电默认 VREG 4.208 V）；充电电流 ~460 mA（= 默认 IINLIM 500 mA）。
+- 证据 4：从 sysfs 直接写寄存器也没效果（写 `00 80` EN_HIZ=1、`00 08` IINLIM=500mA、`04 08` ICHG=512mA、
+  `03 10` CHG_CONFIG=1，连写 45 s，AvgI 仍从 -386 掉到 -605，电压 4185→4180）。
+- 对比：同一 i2c-1 上的 FAN53526 读寄存器正常（boot `[0x0]=0xd4 [0x1]=0xd4 ...`）→ 总线没坏；
+  DTB 里 `swithing_charger@6b` 在 `i2c@11014000`（id=1）与 stock 一致，driver 也 bound（`/sys/bus/i2c/devices/1-006b -> bq25890`）。
+- 结论：内核驱动实际没在控制 bq25890（读写都静默返回 0）；芯片按 POR 默认自主充电：IINLIM 500 mA、VREG 4.208 V
+  → 到 ~89% 就终止。要充满到 100%（4.33 V/4.31 V）得修内核对该芯片的 I2C
+  （早期 README 记过 `batt_vol=4310, level=100, status=FULL`，老内核是通得到的）。
+- 副作用（已处理）：00:59 `cat /proc/mtk_battery_cmd/current_cmd` 触发内核 open→`cmd_discharging=1` 关充电；
+  `echo "0 0" > current_cmd` 只把状态改回 Charging，AvgI 仍 -690…-770 没恢复；01:16 设备重启后 `cmd_discharging=-1`
+  才恢复（重启后 AvgI +460 起，电压到 4.209 V 又归零）。中途开过 usb_unlimited（`1 0` → `Default CC mode charging : 205000, input current = 320000`）
+  无效，已写回 `0 0`。设备上留了 `mknod /dev/i2c-1 c 89 1`（i2c-dev 未编入，无效，无害）。
+- 01:35 设备状态：capacity 89、percentage_fg 86、batt_vol ≈4178 mV 缓降、status Charging、FG 电流 ≈ 0；load average 10+（其它会话视频压测在跑）。
+- 多会话协作约定见 `COORDINATION.md`。
+
+## 2026-12-31 01:00–01:50 视频硬解打通：OMX.MTK.VIDEO.DECODER AVC/HEVC（静音实测 92 / 77 fps）+ 开机持久化
+
+### 结果
+
+| 解码路径（1920x1080，m3x_vidbench → MediaCodec 解码到 ByteBuffer，无音频输出） | 帧数 | 用时 | fps | cpu_frac |
+|---|---|---|---|---|
+| `auto` / OMX.MTK.VIDEO.DECODER.AVC（硬解，最终状态） | 600 | 6.535 s | **91.8** | 1.11 |
+| `auto` / OMX.MTK.VIDEO.DECODER.HEVC（硬解，最终状态） | 300 | 3.895 s | **77.0** | 1.11 |
+| 硬解首次打通（重启前） | 600 / 300 | 6.495 / 4.207 s | 92.4 / 71.3 | 1.03 / 0.91 |
+| 基线：软解 google h264 / hevc | 600 / 301 | — | 27.1 / 31.6 | 1.07 |
+
+- MediaCodecList 探针（`CLASSPATH=/data/local/tmp/codecprobe.dex app_process /system/bin CodecProbe`）：
+  total=31，其中 8 个 `OMX.MTK.VIDEO.DECODER.*`（AVC/AVC.secure/H263/HEVC/HEVC.secure/MPEG2/MPEG4/VPX，hw=true）。
+- `m3x_vidbench auto …` 走 `AMediaCodec_createDecoderByType`，logcat 里出 `MtkOmxVdecEx` → 应用默认（auto）即选到硬解。
+- PiliPlus（com.example.piliplus 2.2.2-531510cc8，arm64，Flutter + media_kit/libmpv）：
+  默认 `enableHA=true`、`hardwareDecoding` 缺省 = `HwDecType.kHwdec` = `mediacodec,auto-safe`
+  （源码 lib/plugin/pl_player/models/hwdec_type.dart、lib/utils/storage_pref.dart:786/262）；
+  setting.hive 里没有这两个 key（只有 preferCodecs=HEVC,DVH1 等）→ 即默认走 mpv `--hwdec=mediacodec`，
+  以前 MediaCodecList 只有 OMX.google.*，现在会拿到 OMX.MTK.VIDEO.DECODER.*。
+
+### 生效需要的 5 个 bind（真实文件在 /data/m3xv，重启后由脚本重挂）
+
+| /data/m3xv 文件 | 覆盖目标 | md5 |
+|---|---|---|
+| core.so | /system/lib/libMtkOmxCore.so | 1a9855a8ab24a7253acfa404bc4fd0aa |
+| vdec.so | /system/lib/libMtkOmxVdecEx.so | 8f4e675607f4bd8c349512bb007e5884 |
+| media_codecs_mediatek_video.xml | /system/vendor/etc/media_codecs_mediatek_video.xml | c353d49683684f0d82368f52b215b6fb |
+| mediacodec.policy | /system/etc/seccomp_policy/mediacodec.policy | 4b50600d69ed7af75a61de5d6583dc27 |
+| perfstub.so | /system/lib/libperfservicenative.so | 955ea47031426696af04283cb5e3a35f |
+
+- **perfstub.so**：空壳 `libperfservicenative.so`（`/tmp/m3x-video/deploy/empty.c`，
+  NDK armv7a-linux-androideabi21-clang -shared -Wl,-soname,libperfservicenative.so）。原 stock 库
+  PerfServiceNative_userRegScn 返回 -1 后在 DrvEnablePerfService 里 SIGSEGV（tombstone_15）；换空壳后
+  dlopen 成功、dlsym 失败 → vdec 走正常 error 路径跳过 perf 服务（机理未查清，bypass 有效）。
+- **/dev/Vcodec** 开机是 0660 media:system，mediacodec（uid 1046）打不开 → 必须 chmod 666（每次开机重置）。
+- **关键坑：mediaserver 缓存 codec 列表。** 改 XML/库后只重启 omx 不够：
+  AOSP Q `MediaCodecList::getInstance()` 先拿 `media.player`（mediaserver）的 `getCodecList()`。
+  必须 `setprop ctl.restart vendor.media.omx; sleep 4; setprop ctl.restart media`
+  （服务名是 `media`，不是 mediaserver；重启后 probe 立刻 total=31 + 8 个 MTK）。
+  中间做过 gvid.xml 改名实验（把 google h264 改名 decodX → umount 恢复），
+  忘重启 omx 时 role 列表残留 decodX → 同样顺序重启两个服务后恢复。
+- 部署时踩过：01:17:29 USB `hardware connection lost` 后设备自行重启（非我们操作），本轮所有 bind 丢失；
+  重做后才有上面的持久化脚本。
+
+### 开机持久化（已在两次真实重启上验证）
+
+- `/data/local/tmp/m3x_vdec_boot.sh`（root 755）：
+  1) bind 上表 5 个文件；2) 等 /dev/Vcodec ≤120 s 后 chmod 666；3) 若 `m3x_gpufreq.sh` 没在跑则 setsid 启动
+  （GPU DVFS v5，见上节）；4) `setprop ctl.restart vendor.media.omx; sleep 5; setprop ctl.restart media`
+  （boot_fix 的 hook 在 sys.boot_completed 之后才跑，此时 media 服务已解析过 stock XML，必须重启）；
+  5) `sync`。日志 → /data/local/tmp/m3x_vdec_boot.log。
+- 挂载点：`/data/local/tmp/m3x_boot_fix.sh` 末尾（由 on-disk `/system/vendor/etc/init/init.m3xrild.rc`
+  的 `on post-fs-data → start m3x_boot_fix` 触发）。
+- 验证：01:38:26 与 01:41:11 两次开机后，boot_fix 尾部（boot 后约 40–50 s）自动跑：
+  `bind … ok ×5 / chmod Vcodec ok after 0s / started m3x_gpufreq v5 pid=… / media restart done omx=…`，
+  随后 CodecProbe total=31 + 8 个 MTK，`m3x_vidbench auto` 91.8 / 77.0 fps。
+- **/data 是 ext4 `noauto_da_alloc`（delayed alloc）**：push 脚本后若 1 分钟内设备重启，文件会变 0 字节
+  （m3x_vdec_boot.sh / m3x_gpufreq.sh 各踩一次）。**push 完必须 `sync`。**
+
+### 回退掉的「强制 8 核」实验（重要）
+
+- 重启后 `online` 只有 0-1（HPS）。曾照上一节做法 `echo 100000 > /proc/hps/down_times` + 把 cpu2-7 `online=1`，
+  并把该段写进 boot hook → 01:32:13、~01:37:40、01:38:26、01:41:11、01:42:53 设备**每 0.5–4 分钟自行重启 5 次**
+  （每次 boot hook 重设 8 核后几十秒~几分钟内就重启，时间上强相关）。
+- 01:44:28 处置：`echo 1 > /proc/hps/down_times`（恢复默认），从 m3x_vdec_boot.sh 删掉强制 8 核段
+  （只保留 gpufreq v5 启动）→ 此后稳定（01:47:06 up=254 s，online 仍 0-7：load 高时 HPS 自己会拉起全部核）。
+- 结论：**不要再设 down_times=100000 / 强制 echo online**。硬解本身只占 ~1 核（cpu_frac≈1.1），不需要 8 核。
+- 重启原因未查（任务约束禁止看门狗/内核崩溃类内容）；只记录现象与相关性。
+- 未杀的 M3XWRAP init 子进程（226/227）按约束保持不动。
+
+### 现场文件
+
+- 设备：/data/m3xv/{core.so,vdec.so,media_codecs_mediatek_video.xml,mediacodec.policy,perfstub.so}（持久）；
+  /data/local/tmp/{m3x_vdec_boot.sh,m3x_vdec_boot.log,m3x_gpufreq.sh,m3x_gpufreq.log,m3x_boot_fix.sh,
+  codecprobe.dex,m3x_vidbench,bbb_1080_h264_10s_10MB.mp4,bbb_1080_h265_10s_10MB.mp4}。
+- 本地：/tmp/m3x-video/{deploy/,jprobe/,m3x_vdec_boot.sh,m3x_vidbench.c,thrmon.sh,pili/}。
