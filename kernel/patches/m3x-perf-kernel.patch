@@ -1,6 +1,6 @@
 --- a/drivers/misc/mediatek/base/power/mt6757/mt_gpufreq.c
 +++ b/drivers/misc/mediatek/base/power/mt6757/mt_gpufreq.c
-@@ -657,7 +657,126 @@
+@@ -657,6 +657,162 @@
  	.id_table = mt_gpufreq_ids,
  };
  #endif
@@ -13,12 +13,16 @@
 + * frequency stays pinned until someone pokes it.  This kthread reproduces
 + * the validated userspace governor (m3x_gpufreq.sh v5) in the kernel:
 + *   - sample the Mali kbase utilisation (MTKCalGpuUtilization callback,
-+ *     already registered by the mali driver) once every 100 ms
-+ *   - VGPU powered: util >= 90% -> top OPP (900 MHz), otherwise pick the
-+ *     lowest OPP whose frequency >= cur * util / 65; up-steps apply at
++ *     already registered by the mali driver) once every 100 ms.  Unlike the
++ *     userspace script (which saw one sample per 3D fence) a 100 ms window
++ *     is diluted by the idle gaps between frames, so the governor keeps the
++ *     peak of the last 4 GPU-active samples (400 ms) instead of the raw
++ *     value; brief VGPU power-off glitches between frames are ignored
++ *   - VGPU powered: peak util >= 90% -> top OPP (900 MHz), otherwise pick
++ *     the lowest OPP whose frequency >= cur * util / 65; up-steps apply at
 + *     once, down-steps only after 3 consecutive low samples
 + *   - VGPU powered off (utilisation stale): after 15 ticks (1.5 s) drop
-+ *     to the lowest OPP (230 MHz)
++ *     to the lowest OPP (230 MHz) and flush the sample history
 + * Thermal / PBM / low-battery limits stay enforced inside
 + * mt_gpufreq_target().
 + **************************************************/
@@ -27,6 +31,7 @@
 +#define MT_GPUFREQ_GOV_TARGET_UTIL	65
 +#define MT_GPUFREQ_GOV_DOWN_HOLD	3
 +#define MT_GPUFREQ_GOV_IDLE_HOLD	15
++#define MT_GPUFREQ_GOV_HIST		4	/* peak window, 4 x 100 ms */
 +
 +extern void (*ged_dvfs_cal_gpu_utilization_fp)(unsigned int *pui32Loading,
 +					       unsigned int *pui32Block,
@@ -41,6 +46,31 @@
 +static unsigned int mt_gpufreq_gov_last_pwr;
 +static unsigned int mt_gpufreq_gov_low_cnt;
 +static unsigned int mt_gpufreq_gov_idle_cnt;
++static unsigned int mt_gpufreq_gov_hist[MT_GPUFREQ_GOV_HIST];
++static unsigned int mt_gpufreq_gov_hist_pos;
++static unsigned int mt_gpufreq_gov_last_peak;
++
++static void mt_gpufreq_gov_hist_flush(void)
++{
++	int i;
++
++	for (i = 0; i < MT_GPUFREQ_GOV_HIST; i++)
++		mt_gpufreq_gov_hist[i] = 0;
++	mt_gpufreq_gov_hist_pos = 0;
++}
++
++static unsigned int mt_gpufreq_gov_hist_peak(unsigned int sample)
++{
++	unsigned int i, peak = 0;
++
++	mt_gpufreq_gov_hist[mt_gpufreq_gov_hist_pos] = sample;
++	mt_gpufreq_gov_hist_pos = (mt_gpufreq_gov_hist_pos + 1) % MT_GPUFREQ_GOV_HIST;
++	for (i = 0; i < MT_GPUFREQ_GOV_HIST; i++) {
++		if (mt_gpufreq_gov_hist[i] > peak)
++			peak = mt_gpufreq_gov_hist[i];
++	}
++	return peak;
++}
 +
 +static int mt_gpufreq_gov_pick_idx(unsigned int cur_khz, unsigned int util)
 +{
@@ -57,7 +87,7 @@
 +	}
 +	return best;
 +}
- 
++
 +static int mt_gpufreq_gov_task_fn(void *data)
 +{
 +	unsigned int loading, block, idle;
@@ -101,12 +131,19 @@
 +		if (pwr == 0) {
 +			mt_gpufreq_gov_low_cnt = 0;
 +			mt_gpufreq_gov_idle_cnt++;
-+			if (mt_gpufreq_gov_idle_cnt >= MT_GPUFREQ_GOV_IDLE_HOLD)
++			if (mt_gpufreq_gov_idle_cnt >= MT_GPUFREQ_GOV_IDLE_HOLD) {
 +				want_idx = (int)mt_gpufreqs_num - 1;
++				mt_gpufreq_gov_hist_flush();
++				mt_gpufreq_gov_last_peak = 0;
++			}
 +		} else {
++			unsigned int peak;
++
 +			mt_gpufreq_gov_idle_cnt = 0;
++			peak = mt_gpufreq_gov_hist_peak((unsigned int)load);
++			mt_gpufreq_gov_last_peak = peak;
 +			want_idx = mt_gpufreq_gov_pick_idx(mt_gpufreqs[cur_idx].gpufreq_khz,
-+							   (unsigned int)load);
++							   peak);
 +			if (want_idx > cur_idx) {
 +				mt_gpufreq_gov_low_cnt++;
 +				if (mt_gpufreq_gov_low_cnt < MT_GPUFREQ_GOV_DOWN_HOLD)
@@ -123,11 +160,10 @@
 +	}
 +	return 0;
 +}
-+
+ 
  /*
   * Power table calculation
-  */
-@@ -2721,6 +2840,15 @@
+@@ -2721,6 +2877,15 @@
  
  	rc = input_register_handler(&mt_gpufreq_input_handler);
  #endif
@@ -143,7 +179,7 @@
  
  #ifdef MT_GPUFREQ_LOW_BATT_VOLT_PROTECT
  	for (i = 0; i < mt_gpufreqs_num; i++) {
-@@ -3634,7 +3762,58 @@
+@@ -3634,7 +3799,58 @@
  }
  
  #endif
@@ -160,9 +196,9 @@
 +		   MT_GPUFREQ_GOV_TICK_MS, MT_GPUFREQ_GOV_UTIL_SAT,
 +		   MT_GPUFREQ_GOV_TARGET_UTIL, MT_GPUFREQ_GOV_DOWN_HOLD,
 +		   MT_GPUFREQ_GOV_IDLE_HOLD);
-+	seq_printf(m, "last_util=%u last_pwr=%u cur_idx=%u\n",
-+		   mt_gpufreq_gov_last_util, mt_gpufreq_gov_last_pwr,
-+		   mt_gpufreq_get_cur_freq_index());
++	seq_printf(m, "last_util=%u last_peak=%u last_pwr=%u cur_idx=%u\n",
++		   mt_gpufreq_gov_last_util, mt_gpufreq_gov_last_peak,
++		   mt_gpufreq_gov_last_pwr, mt_gpufreq_get_cur_freq_index());
 +	return 0;
 +}
  
@@ -202,7 +238,7 @@
  #define PROC_FOPS_RW(name)							\
  	static int mt_ ## name ## _proc_open(struct inode *inode, struct file *file)	\
  {									\
-@@ -3692,6 +3871,7 @@
+@@ -3692,6 +3908,7 @@
  PROC_FOPS_RW(gpufreq_input_boost);
  #endif
  PROC_FOPS_RW(gpufreq_lpt_enable);
@@ -210,7 +246,7 @@
  
  static int mt_gpufreq_create_procfs(void)
  {
-@@ -3732,6 +3912,7 @@
+@@ -3732,6 +3949,7 @@
  		PROC_ENTRY(gpufreq_input_boost),
  #endif
  		PROC_ENTRY(gpufreq_lpt_enable),
