@@ -647,3 +647,16 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/vendor/lib64/mediadrm/libdrmclearkeyplugin.so:$(TARGET_COPY_OUT_VENDOR)/lib64/mediadrm/libdrmclearkeyplugin.so \
     vendor/meizu/m3x/proprietary/xbin/MPED:$(TARGET_COPY_OUT_SYSTEM)/xbin/MPED \
     vendor/meizu/m3x/proprietary/xbin/mnld:$(TARGET_COPY_OUT_SYSTEM)/xbin/mnld
+
+# Microtrust TEEI + Goodix GF318M mBack (Flyme 6.3.0.3A)
+PRODUCT_COPY_FILES += \
+    vendor/meizu/m3x/proprietary/bin/teei_daemon:$(TARGET_COPY_OUT_SYSTEM)/bin/teei_daemon \
+    vendor/meizu/m3x/proprietary/etc/trustzone.bin:$(TARGET_COPY_OUT_SYSTEM)/etc/trustzone.bin \
+    vendor/meizu/m3x/proprietary/lib64/libgf_algo.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libgf_algo.so \
+    vendor/meizu/m3x/proprietary/lib64/libgf_ca.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libgf_ca.so \
+    vendor/meizu/m3x/proprietary/lib64/libgf_hal.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libgf_hal.so \
+    vendor/meizu/m3x/proprietary/lib64/libmtee.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libmtee.so \
+    vendor/meizu/m3x/proprietary/lib64/libthha.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libthha.so \
+    vendor/meizu/m3x/proprietary/thh/alipayapp:$(TARGET_COPY_OUT_SYSTEM)/thh/alipayapp \
+    vendor/meizu/m3x/proprietary/thh/fp_server:$(TARGET_COPY_OUT_SYSTEM)/thh/fp_server \
+    vendor/meizu/m3x/proprietary/thh/soter.raw:$(TARGET_COPY_OUT_SYSTEM)/thh/soter.raw

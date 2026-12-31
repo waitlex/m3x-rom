@@ -4,3 +4,9 @@
 /dev/ccci_md_all     u:object_r:mtk_ccci_device:s0
 /dev/ccci_mdx        u:object_r:mtk_ccci_device:s0
 /dev/mtk_fm          u:object_r:mtk_wmt_device:s0
+/dev/teei_config      u:object_r:teei_device:s0
+/dev/teei_client      u:object_r:teei_device:s0
+/dev/teei_fp          u:object_r:teei_device:s0
+/dev/tz_vfs           u:object_r:teei_device:s0
+/dev/ut_keymaster     u:object_r:teei_device:s0
+/dev/goodix_fp        u:object_r:goodix_fp_device:s0

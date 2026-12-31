@@ -652,3 +652,15 @@ etc/firmware/pcm_suspend_lpddr4_by_mp1.bin
 etc/firmware/tfa98xx.cnt
 etc/wifi/p2p_supplicant_overlay.conf
 
+
+# Microtrust TEEI + Goodix GF318M mBack (Flyme 6.3.0.3A)
+bin/teei_daemon
+etc/trustzone.bin
+lib64/libgf_algo.so
+lib64/libgf_ca.so
+lib64/libgf_hal.so
+lib64/libmtee.so
+lib64/libthha.so
+thh/alipayapp
+thh/fp_server
+thh/soter.raw

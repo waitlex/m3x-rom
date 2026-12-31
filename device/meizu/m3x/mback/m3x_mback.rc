@@ -1,0 +1,23 @@
+# M3X LineageOS 17.1: Microtrust TEEI + Goodix GF318M mBack (Meizu M3X / m682Q)
+# Both binaries are part of the ROM: teei_daemon brings up the TEEI/Soter
+# environment via /dev/teei_config and /system/thh; m3x_mbackd waits (inside
+# the daemon) for /dev/goodix_fp + /dev/teei_fp + soter.teei.init, then
+# dlopens libgf_hal.so and enables navigation (mBack Back/Home keys).
+
+service m3x_teei_daemon /system/bin/teei_daemon
+    class core
+    user root
+    group root system
+    disabled
+
+service m3x_mbackd /system/bin/m3x_mbackd
+    class core
+    user root
+    group root system input log
+    disabled
+
+on post-fs-data
+    start m3x_teei_daemon
+
+on boot
+    start m3x_mbackd
