@@ -2150,3 +2150,43 @@ kpd: report Linux keycode = 114
   push 并写 p25 → 回读 md5 校验 `b75ed14f…`；若 p25 已被其他会话改动则中止不写；不执行 reboot。
 - 新 DTB 生效需下次自然重启（p25 为 boot 分区）；当前运行中的内核仍是旧 DTB，所以实体音量加键要等重启后才恢复。
 
+## 2026-12-31 16:55 mBack 会话：恢复 2017 uTos NT_SCHED_T 忙等待轮询（TEEI 初始化卡死），生成 k356 boot
+
+### 1) 根因
+
+- p25 k354 启动后 TEEI/Goodix 节点齐全，但 `teei_daemon` 停在初始化：先前设备侧 `/proc/328/task/333/stack` 为
+  `__switch_to → down → switch_to_t_os_stages2+0x58/0x80 → teei_config_ioctl+0x2b8/0x380 → SyS_ioctl`，`soter.teei.init=INIT_START`。
+- 设备 tee1/tee2 为 Flyme 5.2.8.3 原厂 2017 uTos（有效数据 md5 `191fd5f7…` 与 5.2.8.3 原厂一致；6.3 trustzone 因 eMMC WP 写不进）。
+  从 5.2.8.3 原厂 boot 提取符号反汇编确认：旧驱动 `secondary_nt_sched_t` 在 SMC 返回 `x2==1`（TOS 忙）时，
+  先 `__const_udelay(0x418958)` 再发 `NT_SCHED_T` 循环，直到 `x2!=1`；当前 3.18 内核 `nt_smc_call.h` 删掉了这个重试循环。
+- 已在 VM 内核源码 `drivers/misc/mediatek/teei/V1.0/tz_driver/include/nt_smc_call.h` 恢复：新增 `nt_sched_t_once()`、
+  `nt_sched_t_wait_busy()`（`do { udelay(1000); ret=nt_sched_t_once(); } while (ret==1);`），并在
+  `n_init_t_boot_stage1`、`n_switch_to_t_os_stage2`、`n_init_t_fc_buf`、`n_invoke_t_fast_call`、`n_invoke_t_sys_ctl`、
+  `n_invoke_t_nq`、`n_invoke_t_load_tee` 捕获 SMC 返回 `x2`，为 1 时走忙等待轮询；`nt_sched_t()` 同样循环至非忙。
+
+### 2) 编译产物与提交
+
+- VM 重编 `Image.gz`：7552106 B，md5 `4687ac6f4ed5d2941a959b1085b08971`；反汇编确认
+  `secondary_boot_stage2` 与 `secondary_load_tee` 均包含 `smc #0` → `cmp x4,#1` → `mov w19,#0x75000000`（NT_SCHED_T）→
+  `__const_udelay(0x418958)` → 重发 SMC 的忙等待循环，与旧驱动语义一致。
+- 补丁已合入 `kernel-318` 的 `kernel/patches/kernel-3.18-treble-ambient.patch`（追加 `nt_smc_call.h` 文件 diff，
+  并在上游原文件上 `patch --dry-run` 验证通过），提交 **`06fa1a3`**（`tee: restore 2017 uTos NT_SCHED_T busy-poll loop in
+  nt_smc_call.h (fix TEEI init hang)`），已 push 到 `origin/kernel-318`。
+- 新 16M boot 镜像 `dist/boot-k356-tee-merged.img`（同 `/private/tmp/m3x-kwork/boot-k356-tee-16M.img`）：
+  以 k355（含触控/充电/mBack DTS 与 VOLUMEUP keyMatrix DTB）为基底，kernel payload 替换为
+  `新 Image.gz（7552106B）+ k355 DTB（97009B md5 ad37d9d0fc7e3ed98d6a2fa7f9ed4fd1）`，
+  boot header `kernel_size=7649115`，ramdisk 及之后与 k355 逐字节一致（`rest_equal True`）；
+  16M 镜像 md5 **`78eb79d0131459013063b712c369b01c`**。
+
+### 3) 设备状态与自动写入
+
+- 截至 16:56 设备仍 `M92QACPTWY3CB offline`（15:50 起，USB ioreg 仍可见 M3X；`adb reconnect offline` 未恢复），
+  **无法执行设备侧校验或写 p25，也未 reboot**。
+- 已挂主机侧重试线程 `/tmp/m3x-mback/write_p25_k356.sh`（日志 `/tmp/m3x-mback/p25_k356.log`）：
+  设备恢复 `device` 且 `sys.boot_completed=1` 后，若 p25 仍为 k354 则先等视频会话 watcher 写 k355（最多 120s）避免并发写 p25；
+  随后核对 p25 为 k354/k355，备份到 `/data/local/tmp/p25-backup-<时间戳>.img`，push 并写 p25，回读校验 k356；
+  若首次失败则执行 `/proc/msdc_debug` eMMC 复位重试一次；不执行 reboot。视频会话原 k355 watcher 保持不变，
+  若其先写出 k355，本线程会在确认 k355 后写入 k356。
+- 待用户下次自然重启后验证：内核启动日志 TEEI 不再卡 `switch_to_t_os_stages2`、`soter.teei.init=INIT_OK`、
+  `teei_daemon`/`m3x_mbackd` 运行、轻触 BACK / 长按 HOME 按键事件，并回归触控、充电、音量加、WiFi、音频等既有修复。
+
