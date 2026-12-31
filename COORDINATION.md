@@ -2,7 +2,7 @@
 
 > 项目「魅蓝x」下同时有多个会话在修**同一台**手机（adb 序列号 `M92QACPTWY3CB`、`M3X / m3x`）。
 > 会话之间**没有**可以互发消息的工具，所以这份文件就是公告板：**开工前先读一遍，收工前补一行。**
-> 最后更新：2026-12-31 12:10（视频会话 38462914003696898，按 §2 第 8 条完成视频硬解 ROM 底层化，见 §4）
+> 最后更新：2026-12-31 16:00（视频会话 38462914003696898，修复实体音量加键内核 DTB，见 §4）
 
 ## 1. 谁在做什么（2026-12-31 01:30 快照）
 
@@ -211,3 +211,5 @@
   修复两处重启风险：1) `m3x_boot_fix.sh` 删除旧 `m3x_wifi_fix.sh/m3x_wifictl.dex/init.m3x_wifi_fix.rc` restore 及启动逻辑，改为确保 native `m3x_wifid` 运行，
   并开头 `chmod 777 /data/local/tmp`（md5 `e2b8e62959a32007446f923102bbdf82`，仓库 `tools/device-fixes/` 已同步）；2) `m3x_cycle_mobile.sh` 在 rild 起来后增加 `sleep 10`
   再注入 CFUN，避免抢 mtk-ril `AT+CPIN?` 导致 AT ch0 卡死（md5 `9ae4c9717b0a131fe06b9aefc4ec56c8`）。当前 LTE/IMS/WiFi 正常，未重启；`m3x_boot_mobile.sh` keeper 增加 IMS `Reg[0]` 连续 2 次非 Registered 自动重拉（md5 `75f1c437…`，下次重启生效）。ROM 底层化仍待办（见 README 末节）。
+
+- 视频会话 15:55：**实体音量加键根因已定位并提交内核修复**。keylayout/框架正常，内核 dmesg 显示音量加 HW keycode=1 → Linux keycode=0（未映射），音量减 HW0→114 正常；设备 DT `/keypad@10010000/mediatek,kpd-hw-init-map` 仅 index0=0x72，原厂 stock 为 0x72,0x73。根因是 `mz6757_66_92_m.dws` kpd `keyMatrix` 首行缺 `VOLUMEUP`；VM 已修改 DWS 并用 DrvGen 重新生成 cust.dtsi，重编 DTB（97009B md5 `ad37d9d0…`，与旧 DTB 唯一语义差异是 init-map `(114,0,0,0)→(114,115,0,0)`）。已把 DWS hunk 追加进 `kernel-318` 的 ambient patch，提交并 push `ff78ea1`；基于 k354 生成 `dist/boot-k355-volup-merged.img`（16M md5 `b75ed14f…`，DTB 偏移 0x734453 起替换，其余字节一致）。设备 15:50 起 adb offline（USB ioreg 可见 M3X），**p25 暂未写**；已挂后台 watcher `/tmp/m3x-video/write_p25_k355.sh`（日志 `/tmp/m3x-video/p25_k355.log`），恢复后核对 p25=k354 才备份并写 k355、回读校验，不 reboot。另：重启后 `/data/m3xv/vdec.so` 回旧版导致 PiliPlus 又 toast，已用 `vdec_c12b.so` 覆盖（md5 `0efe466d…`）并静音复测 59.4487 fps 无 toast；ROM 最终仍是 vendor `d8e92f2d…`（`76e0ba4`）。详见 README 末节。

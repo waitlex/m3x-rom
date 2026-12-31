@@ -2095,3 +2095,58 @@ Re-checked the "GPU pinned at 230 MHz" story on the live device after a fresh bo
 - **仍待完成**：全部修复的 ROM 底层化（p118/v42/IMS/boot 脚本仍依赖 `/data` backup + bind/脚本，未随 ROM 整包编译）；下次重启后复测 WiFi 自动连接、
   SIM/LTE/IMS 注册、收短信、拨号挂断。`m3x_boot_mobile.sh` keeper 已增强：除 LTE 与 IMS 四进程外，每 60s 读取 `vlog_stack_<pid>.log`
   最后一条 `VoLTE REG: Reg[0] = ...`，连续 2 次非 `Registered` 就重跑 `m3x_ims_boot.sh`（脚本 md5 `75f1c4371b8e9814de506eede54f1e89`，已同步仓库；当前运行的 keeper pid 25126 仍是旧脚本，下次重启/重拉生效）。
+
+
+## 2026-12-31 15:35–16:00 视频会话：修复实体音量加键（内核 DTB kpd keyMatrix 缺 VOLUMEUP），生成 k355 boot
+
+### 1) PiliPlus「无法加载解码器」再次出现的恢复（运行态，非最终方案）
+
+- 设备在 13:40、14:38 曾重启；旧镜像的开机 hook 把 `/data/m3xv/vdec.so` 重新 bind 到 `/system/lib/libMtkOmxVdecEx.so`，
+  但重启后 `/data/m3xv/vdec.so` 回到了旧未补丁版（md5 `8f4e675607f4bd8c349512bb007e5884`，mtime 01:10），所以 PiliPlus 再次弹 toast。
+- 处理：备份 `/data/m3xv/vdec.so` → `/data/m3xv/vdec.so.bak_8f4e6756`，用同代码 deploy 版 `/data/m3xv/vdec_c12b.so` 覆盖
+  `/data/m3xv/vdec.so`，`mount -o bind` 后 `setprop ctl.restart vendor.media.omx; setprop ctl.restart media`；
+  设备校验 `/data/m3xv/vdec.so`、`/data/m3xv/vdec_c12b.so`、`/system/lib/libMtkOmxVdecEx.so` 均为 md5 `0efe466d8437b854187735b3c3a78163`。
+- 静音（`dumpsys audio` STREAM_MUSIC speaker=0）复测 PiliPlus 默认设置 `bilibili://video/170001`：无 toast，
+  logcat 有 `MaxDPBNumber = 16, OutputBuffers = 22 (12)` / `UseBuffer:: clear mFrameBuf` / `output port populated`，无 `BadParameter`；
+  `dumpsys SurfaceFlinger --latency` 为 **59.4487 fps / 127 帧**。
+- 最终 ROM 交付仍是 `vendor/meizu/m3x/proprietary/lib/libMtkOmxVdecEx.so`（md5 `d8e92f2d6598ecbf304fe7880dd8c9b1`，提交 `76e0ba4`），
+  当前设备运行的 bind 只是未刷入整包前的运行时恢复。
+
+### 2) 音量加不可用的根因：内核 DTB 的 `mediatek,kpd-hw-init-map` 缺 HW1→115
+
+- 框架层、keylayout、`sendevent`、`input keyevent` 均正常（注入 key 115/24 均能升音量），问题在**内核物理按键映射**。
+- 设备侧 dmesg（用户按实体键，修复前）：
+
+```
+kpd: register = fbfd eff7 bfdf ff7f fe
+kpd: (pressed) HW keycode = 1
+kpd: Linux keycode = 0
+kpd: register = fdfe f7fb dfef 7fbf ff
+kpd: (pressed) HW keycode = 0
+kpd: report Linux keycode = 114
+```
+
+  即音量减 HW0→Linux 114（VOLUME_DOWN）正常，音量加 HW1→Linux 0（未映射）被丢弃。
+- 设备 `/proc/device-tree/keypad@10010000/mediatek,kpd-hw-init-map`（72×u32）只有 index0=`0x72`(114)，index1=`0x00`；
+  原厂 `device-info/stock/boot.img` 同一属性为 index0=`0x72`, index1=`0x73`(115)。k351/k352/k353/k354 的 DTB 都缺 HW1。
+- 根因在 DWS：`drivers/misc/mediatek/dws/mt6757/mz6757_66_92_m.dws` 的 `<module name="kpd">` `<keyMatrix>` 第一行原为
+  `VOLUMEDOWN NC NC ...`，没有 `VOLUMEUP`。已在共享 VM 内核源码改为 `VOLUMEDOWN VOLUMEUP NC ...`（其余 8×9=72 项不变），
+  用 `tools/dct/DrvGen` 重新生成 `arch/arm64/boot/dts/cust.dtsi`，`make dtbs` 得到新 DTB 97009 B
+  md5 `ad37d9d0fc7e3ed98d6a2fa7f9ed4fd1`。与旧 DTB 做 FDT 语义比较：2681 个属性中唯一差异是
+  `/keypad@10010000: mediatek,kpd-hw-init-map` 从 `(114,0,0,0,...)` → `(114,115,0,0,...)`。
+- 代码已提交：`kernel-318` 分支 `ff78ea1`（`kernel/patches/kernel-3.18-treble-ambient.patch` 的 DWS diff 追加 keyMatrix hunk，已 push）；
+  构建流程 `dtbs: $(DRVGEN_FILE_LIST)` 会在干净构建时从补丁后的 DWS 自动重新生成 `cust.dtsi`。
+  注：`make dtbs` 需加 `HOSTCFLAGS="-Wall -Wmissing-prototypes -Wstrict-prototypes -O2 -fomit-frame-pointer -fcommon"`，否则 host dtc 报 yylloc 重复定义。
+
+### 3) 新 boot 镜像与 p25 写入
+
+- 在 k354（md5 `f7b2663e1f804121bf981761b8179fdd`）基础上，仅把偏移 `7554131`（`0x734453`）起 97009 B 的 DTB 替换为上述新 DTB；
+  其余字节逐字节一致（`outside_equal True`）。新 16M 镜像 `/private/tmp/m3x-kwork/boot-k355-volup-16M.img`，
+  归档 `dist/boot-k355-volup-merged.img`，md5 **`b75ed14f3e7e4e738bd9d1ec8c7922c5`**，
+  sha256 `4e029f12d918922f00aad5a3f462eaac3bce1941f7f7cabcf0e1824529d6d3a2`；解析确认 `/keypad@10010000` 属性为 `(114,115,0,0,...)`。
+- 截至 16:00，设备 adb 处于 `offline`（`adb devices` 显示 `M92QACPTWY3CB offline`，USB ioreg 仍可见 `M3X`），**p25 尚未写入**。
+  已挂主机侧后台 watcher `/tmp/m3x-video/write_p25_k355.sh`（日志 `/tmp/m3x-video/p25_k355.log`）：设备恢复 `device` 且
+  `sys.boot_completed=1` 后自动核对当前 p25 md5 必须等于 k354 `f7b2663e…` → 备份 p25 到 `/data/local/tmp/p25-backup-k354-*.img` →
+  push 并写 p25 → 回读 md5 校验 `b75ed14f…`；若 p25 已被其他会话改动则中止不写；不执行 reboot。
+- 新 DTB 生效需下次自然重启（p25 为 boot 分区）；当前运行中的内核仍是旧 DTB，所以实体音量加键要等重启后才恢复。
+
