@@ -37775,3 +37775,53 @@ diff --git a/drivers/mmc/host/mediatek/rpmb/drrpmb/public/drrpmb_Api.h b/drivers
  
  typedef struct {
  	uint8_t frame[MAX_RPMB_REQUEST_SIZE];
+diff --git a/drivers/misc/mediatek/dws/mt6757/mz6757_66_92_m.dws b/drivers/misc/mediatek/dws/mt6757/mz6757_66_92_m.dws
+--- a/drivers/misc/mediatek/dws/mt6757/mz6757_66_92_m.dws
++++ b/drivers/misc/mediatek/dws/mt6757/mz6757_66_92_m.dws
+@@ -2110,7 +2110,7 @@
+             <device0>
+                 <varName>CAP_TOUCH</varName>
+                 <channel>I2C_CHANNEL_0</channel>
+-                <address>0x5D</address>
++                <address>0x38</address>
+             </device0>
+             <device1>
+                 <varName>I2C_LCD_BIAS</varName>
+@@ -2159,7 +2159,7 @@
+             </device9>
+             <device10>
+                 <varName>SWITHING_CHARGER</varName>
+-                <channel>I2C_CHANNEL_1</channel>
++                <channel>I2C_CHANNEL_3</channel>
+                 <address>0x6B</address>
+             </device10>
+             <device11>
+@@ -2208,7 +2208,7 @@
+             <eint0>
+                 <varName>MD1_SIM1_HOT_PLUG_EINT</varName>
+                 <debounce_time>100</debounce_time>
+-                <polarity>High</polarity>
++                <polarity>Low</polarity>
+                 <sensitive_level>Level</sensitive_level>
+                 <debounce_en>Enable</debounce_en>
+                 <dedicated_en>Disable</dedicated_en>
+diff --git a/arch/arm64/boot/dts/mz6757_66_92_m.dts b/arch/arm64/boot/dts/mz6757_66_92_m.dts
+--- a/arch/arm64/boot/dts/mz6757_66_92_m.dts
++++ b/arch/arm64/boot/dts/mz6757_66_92_m.dts
+@@ -195,14 +195,14 @@
+ 	};
+ 	ctp_pins_rst_output0: rstoutput0 {
+ 		pins_cmd_dat {
+-			pins = <PINMUX_GPIO10__FUNC_GPIO10>;
++			pins = <PINMUX_GPIO56__FUNC_GPIO56>;
+ 			slew-rate = <1>;
+ 			output-low;
+ 		};
+ 	};
+ 	ctp_pins_rst_output1: rstoutput1 {
+ 		pins_cmd_dat {
+-			pins = <PINMUX_GPIO10__FUNC_GPIO10>;
++			pins = <PINMUX_GPIO56__FUNC_GPIO56>;
+ 			slew-rate = <1>;
+ 			output-high;
+ 		};
