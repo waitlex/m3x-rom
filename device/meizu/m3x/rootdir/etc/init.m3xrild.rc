@@ -36,13 +36,3 @@ on property:init.svc.rild=stopped
 
 on property:init.svc.rild=running
     start ril-proxy
-
-service m3x_boot_fix /system/bin/sh /data/local/tmp/m3x_boot_fix.sh
-    class core
-    user root
-    group root system radio cache inet misc audio log readproc wakelock
-    oneshot
-    disabled
-
-on post-fs-data
-    start m3x_boot_fix

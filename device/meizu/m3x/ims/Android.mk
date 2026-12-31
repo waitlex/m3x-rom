@@ -1,0 +1,18 @@
+# M3X IMS/VoLTE ROM-level stack. Native m3x_mobiled replaces all old
+# /data/local/tmp shell boot scripts; binaries/configs are packaged here.
+LOCAL_PATH := $(call my-dir)
+
+include $(CLEAR_VARS)
+LOCAL_MODULE       := m3x_mobiled
+LOCAL_MODULE_TAGS  := optional
+LOCAL_SRC_FILES    := m3x_mobiled.cpp
+LOCAL_CPPFLAGS     := -std=c++17 -O2 -Wall -Wextra
+include $(BUILD_EXECUTABLE)
+
+include $(CLEAR_VARS)
+LOCAL_MODULE       := imspa_cli_new
+LOCAL_MODULE_TAGS  := optional
+LOCAL_MODULE_CLASS := EXECUTABLES
+LOCAL_SRC_FILES    := prebuilt/imspa_cli_new
+LOCAL_MODULE_PATH  := $(TARGET_OUT)/bin
+include $(BUILD_PREBUILT)

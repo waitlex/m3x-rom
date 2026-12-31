@@ -1,0 +1,44 @@
+# M3X IMS/VoLTE native stack + native mobile bring-up daemon.
+# Replaces m3x_boot_mobile.sh / m3x_cycle_mobile.sh / m3x_ims_boot.sh /
+# rebuild_ims_v35.sh.  Started after boot completes; m3x_mobiled itself waits
+# for properties/devices and supervises SIM/LTE/IMS.
+service m3x_mobiled /system/bin/m3x_mobiled
+    class core
+    user root
+    group root system radio cache inet misc audio log readproc wakelock
+    disabled
+
+on property:sys.boot_completed=1
+    start m3x_mobiled
+
+# Stock Flyme A6 MTK VoLTE native stack, started by m3x_mobiled via ctl.start.
+service volte_ua /system/bin/volte_ua
+    class core
+    socket volte_ua stream 660 root system
+    user root
+    group system log inet radio net_admin root
+    oneshot
+    disabled
+    setenv LD_PRELOAD /system/lib/libvoltecompat32.so
+
+service volte_stack /system/bin/volte_stack
+    class core
+    socket volte_stack stream 660 root system
+    user root
+    group system log inet radio
+    oneshot
+    disabled
+    setenv LD_PRELOAD /system/lib/libvoltecompat32.so
+
+service volte_imcb /system/bin/volte_imcb
+    class core
+    socket volte_imsa1 stream 660 root radio
+    socket volte_imsa2 stream 660 root radio
+    socket volte_imsvt1 stream 660 root radio
+    socket volte_imsvt2 stream 660 root radio
+    socket volte_ut stream 660 root radio
+    user system
+    group system log inet radio
+    oneshot
+    disabled
+    setenv LD_PRELOAD /system/lib/libvoltecompat32.so

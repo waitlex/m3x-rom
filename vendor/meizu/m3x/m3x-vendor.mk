@@ -664,3 +664,11 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/thh/alipayapp:$(TARGET_COPY_OUT_SYSTEM)/thh/alipayapp \
     vendor/meizu/m3x/proprietary/thh/fp_server:$(TARGET_COPY_OUT_SYSTEM)/thh/fp_server \
     vendor/meizu/m3x/proprietary/thh/soter.raw:$(TARGET_COPY_OUT_SYSTEM)/thh/soter.raw
+
+# M3X IMS/VoLTE stack (ROM-level, replaces /data/local/tmp backup/bind hook)
+PRODUCT_COPY_FILES += \
+    vendor/meizu/m3x/proprietary/bin/volte_imcb:$(TARGET_COPY_OUT_SYSTEM)/bin/volte_imcb \
+    vendor/meizu/m3x/proprietary/bin/volte_stack:$(TARGET_COPY_OUT_SYSTEM)/bin/volte_stack \
+    vendor/meizu/m3x/proprietary/bin/volte_ua:$(TARGET_COPY_OUT_SYSTEM)/bin/volte_ua \
+    vendor/meizu/m3x/proprietary/lib/libvoltecompat32.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libvoltecompat32.so \
+    vendor/meizu/m3x/proprietary/lib/libm3ximcbhook.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libm3ximcbhook.so

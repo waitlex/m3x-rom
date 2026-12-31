@@ -54,8 +54,11 @@ PRODUCT_PACKAGES += \
     init.mal.rc \
     init.m3xbl.rc \
     init.m3x_wifid.rc \
-    m3x_bl_keepalive.sh \
-    m3x_wifid
+    init.m3xims.rc \
+    m3x_wifid \
+    m3x_bld \
+    m3x_mobiled \
+    imspa_cli_new
 
 # ------------------------------------------------------------------------------
 # Radio: AOSP rild + libm3xrilshim.so (loads stock Flyme A6 mtk-ril.so)
@@ -286,3 +289,13 @@ PRODUCT_DEFAULT_PROPERTY_OVERRIDES += \
 
 # Dalvik tweak kept from the MT6757 common product
 PRODUCT_TAGS += dalvik.gc.type-precise
+
+
+# ------------------------------------------------------------------------------
+# IMS / VoLTE ROM integration (native daemon + stock Flyme A6 MTK VoLTE stack)
+# ------------------------------------------------------------------------------
+PRODUCT_COPY_FILES += \
+    $(DEVICE_PATH)/ims/prebuilt/imsnet.dex:system/etc/m3x/imsnet.dex \
+    $(DEVICE_PATH)/ims/configs/android.hardware.telephony.ims.xml:system/etc/permissions/android.hardware.telephony.ims.xml \
+    $(DEVICE_PATH)/ims/apk/M3xImsService.apk:system/app/M3xImsService/M3xImsService.apk \
+    $(DEVICE_PATH)/ims/apk/M3xImsOverlay.apk:system/product/overlay/M3xImsOverlay/M3xImsOverlay.apk

@@ -1134,33 +1134,35 @@ static void m3x_onRequest(int request, void* data, size_t datalen, void* t) {
      * the invalid placeholder APN and never attached (endless +EAPN URCs).
      * Append those two fields ourselves.
      */
-    if (request == 27 && data != NULL && datalen == 7 * sizeof(void*)) {
+    if (request == 27 && data != NULL &&
+        (datalen == 7 * sizeof(void*) || datalen == 8 * sizeof(void*))) {
         /* AOSP Q (vendor version<=14) sends SETUP_DATA_CALL as 7 strings:
-         * [radioTech+2, profileId, apn, user, password, authType, protocol].
-         * A6's requestSetupDataCall accepts only 8 (or 17/18) params and
-         * otherwise rejects with GENERIC_FAILURE ("requestSetupData with
-         * incorrect parameters, requestParamNumber=7"). Append a duplicate
-         * of the protocol field to satisfy the count; the extra slot is not
-         * used by A6's 8-param path. */
+         * [radioTech+2, profileId, apn, user, password, authType, protocol];
+         * some telephony paths already send the 8-param A6 layout. Normalize
+         * both to 8 pointers so the req27 hook always runs (p119 only handled
+         * datalen==7 and was bypassed when the framework sent 8 params). */
         const char** in27 = (const char**)data;
+        int n27 = (int)(datalen / sizeof(void*));
         static const char* grown27[8];
-        for (int i = 0; i < 7; i++) grown27[i] = in27[i];
+        for (int i = 0; i < 8; i++) grown27[i] = NULL;
+        for (int i = 0; i < n27 && i < 8; i++) grown27[i] = in27[i];
+        if (n27 == 7) grown27[7] = grown27[6];
         /* The framework asks for IPV6-only on ctlte (apns-conf protocol),
          * but the attach bearer the modem already has on ctlte is IPV4V6 and
          * AT+CGACT=1,1 for the IPV6-only CID fails with +CME ERROR: 3695.
          * Ask for IPV4V6 so the vendor RIL can match/reuse the existing
          * default bearer (or activate a dual-stack CID). */
-        if (in27[6] != NULL && strcmp(in27[6], "IPV6") == 0) {
+        if (grown27[6] != NULL && strcmp(grown27[6], "IPV6") == 0) {
             ALOGI("M3XRIL: req27 protocol IPV6 -> IPV4V6 (match attach bearer)");
             grown27[6] = "IPV4V6";
         }
-        grown27[7] = grown27[6];
+        if (n27 == 7) grown27[7] = grown27[6];
         /* The A6 modem only delivers the IMS PDN activation indications
          * (CCCI 100022/100023) that IMSM/volte_imcb need when the IMS bearer
-         * is activated on CID 2.  AOSP Q derives the RIL profileId/CID for
-         * the "ims" APN from telephony state and after a fresh boot requests
-         * CID 1 (AT+CGDCONT=1,"IPV4V6","ims"), which leaves IMSM silent and
-         * volte_stack stuck in Disconnect.  Pin the IMS APN to CID 2 at the
+         * is activated on CID 2. AOSP Q derives the RIL profileId/CID for the
+         * "ims" APN from telephony state and after a fresh boot requests CID 1
+         * (AT+CGDCONT=1,"IPV4V6","ims"), which leaves IMSM silent and
+         * volte_stack stuck in Disconnect. Pin the IMS APN to CID 2 at the
          * RIL boundary so every boot/retry gets the working bearer. */
         if (in27[2] != NULL && strcmp(in27[2], "ims") == 0) {
             static const char* ims_cid = "2";
@@ -1170,10 +1172,17 @@ static void m3x_onRequest(int request, void* data, size_t datalen, void* t) {
                 grown27[1] = ims_cid;
             }
         }
-        ALOGI("M3XRIL: req27 pad 7->8 apn=%s pid=%s user=%s protocol=%s rat=%s",
-              in27[2] ? in27[2] : "(null)", grown27[1] ? grown27[1] : "(null)",
+        ALOGI("M3XRIL: req27 in=%d->8 apn=%s pid=%s user=%s protocol=%s rat=%s",
+              n27, in27[2] ? in27[2] : "(null)",
+              grown27[1] ? grown27[1] : "(null)",
               in27[3] ? in27[3] : "(null)",
               grown27[6] ? grown27[6] : "(null)", in27[0] ? in27[0] : "(null)");
+        shimlog("T=%lu REQ27 in=%d apn=%s pid=%s oldpid=%s proto=%s\n",
+                m3x_mono_ms(), n27,
+                in27[2] ? in27[2] : "(null)",
+                grown27[1] ? grown27[1] : "(null)",
+                in27[1] ? in27[1] : "(null)",
+                grown27[6] ? grown27[6] : "(null)");
         m3x_apn_push(in27[2]);
         data = (void*)grown27;
         datalen = sizeof(grown27);

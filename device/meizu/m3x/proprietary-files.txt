@@ -668,3 +668,10 @@ lib64/libthha.so
 thh/alipayapp
 thh/fp_server
 thh/soter.raw
+
+# IMS/VoLTE ROM integration
+bin/volte_imcb
+bin/volte_stack
+bin/volte_ua
+lib/libvoltecompat32.so
+lib/libm3ximcbhook.so
