@@ -37805,6 +37805,15 @@ diff --git a/drivers/misc/mediatek/dws/mt6757/mz6757_66_92_m.dws b/drivers/misc/
                  <sensitive_level>Level</sensitive_level>
                  <debounce_en>Enable</debounce_en>
                  <dedicated_en>Disable</dedicated_en>
+@@ -2274,7 +2274,7 @@
+         <module name="kpd">
+             <row>8</row>
+             <column>9</column>
+-            <keyMatrix>VOLUMEDOWN NC NC NC NC NC NC NC NC
++            <keyMatrix>VOLUMEDOWN VOLUMEUP NC NC NC NC NC NC NC
+ 				NC NC NC NC NC NC NC NC NC
+ 				NC NC NC NC NC NC NC NC NC
+ 				NC NC NC NC NC NC NC NC NC
 diff --git a/arch/arm64/boot/dts/mz6757_66_92_m.dts b/arch/arm64/boot/dts/mz6757_66_92_m.dts
 --- a/arch/arm64/boot/dts/mz6757_66_92_m.dts
 +++ b/arch/arm64/boot/dts/mz6757_66_92_m.dts
