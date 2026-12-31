@@ -52,7 +52,9 @@ PRODUCT_PACKAGES += \
     init.rilproxy.rc \
     init.mal.rc \
     init.m3xbl.rc \
-    m3x_bl_keepalive.sh
+    init.m3x_wifid.rc \
+    m3x_bl_keepalive.sh \
+    m3x_wifid
 
 # ------------------------------------------------------------------------------
 # Radio: AOSP rild + libm3xrilshim.so (loads stock Flyme A6 mtk-ril.so)

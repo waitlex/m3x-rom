@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Meizu M3X: captive-portal / connectivity validation probes.
+     Android 10 NetworkMonitor (com.android.networkstack) runs an HTTP probe and an HTTPS probe
+     in parallel and reports PARTIAL_CONNECTIVITY ("连接受限", Score 20, default network falls
+     back to mobile data) whenever the HTTPS probe fails while the HTTP probe succeeds.
+     The AOSP defaults point the HTTPS probe at https://www.google.com/generate_204, which is
+     blocked on Chinese networks, so WiFi never validates. Point both probes (and the fallback
+     list) at domestic generate_204 endpoints instead. These are overlayable resources
+     (overlayable "NetworkStackConfig", policy product|system|vendor). -->
+<resources>
+    <string name="config_captive_portal_http_url" translatable="false">http://connectivitycheck.platform.hicloud.com/generate_204</string>
+    <string name="config_captive_portal_https_url" translatable="false">https://connectivitycheck.platform.hicloud.com/generate_204</string>
+    <string-array name="config_captive_portal_fallback_urls" translatable="false">
+        <item>http://www.qualcomm.cn/generate_204</item>
+        <item>http://connect.rom.miui.com/generate_204</item>
+    </string-array>
+    <string-array name="config_captive_portal_fallback_probe_specs" translatable="false">
+    </string-array>
+</resources>
