@@ -50,6 +50,7 @@ PRODUCT_PACKAGES += \
     init.m3x.rc \
     init.m3xrild.rc \
     init.rilproxy.rc \
+    init.rilproxy-mal.rc \
     init.mal.rc \
     init.m3xbl.rc \
     init.m3x_wifid.rc \

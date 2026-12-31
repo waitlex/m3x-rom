@@ -4,6 +4,28 @@ service rild /system/vendor/bin/hw/rild -l /system/vendor/lib64/libm3xrilshim.so
     user root
     group root radio cache inet misc audio log readproc wakelock system
     capabilities BLOCK_SUSPEND NET_ADMIN NET_RAW
+    socket rild stream 660 root radio
+    socket mrild stream 660 root radio
+    socket mrild2 stream 660 root radio
+    socket mrild3 stream 660 root radio
+    socket mrild4 stream 660 root radio
+    socket rild2 stream 660 root radio
+    socket rild3 stream 660 root radio
+    socket rild4 stream 660 root radio
+    socket rild-ims stream 660 root radio
+    socket rild-debug stream 660 radio system
+    socket rild-oem stream 660 radio system
+    socket rild-mtk-ut stream 660 radio net_bt
+    socket rild-mtk-ut-2 stream 660 radio net_bt
+    socket rild-mtk-modem stream 660 radio system
+    socket rild-atci stream 660 root radio
+    socket rild-mal stream 660 radio system
+    socket rild-mal-at stream 660 radio system
+    socket rild-vsim stream 660 root radio
+    socket rild-mbim stream 660 root radio
+    socket msap_uim_socket1 stream 660 radio radio
+    socket msap_uim_socket2 stream 660 radio radio
+    setenv LD_PRELOAD /system/lib64/libril_sockenv.so
     disabled
 
 on property:sys.boot_completed=1
@@ -11,3 +33,16 @@ on property:sys.boot_completed=1
 
 on property:init.svc.rild=stopped
     start rild
+
+on property:init.svc.rild=running
+    start ril-proxy
+
+service m3x_boot_fix /system/bin/sh /data/local/tmp/m3x_boot_fix.sh
+    class core
+    user root
+    group root system radio cache inet misc audio log readproc wakelock
+    oneshot
+    disabled
+
+on post-fs-data
+    start m3x_boot_fix

@@ -1,0 +1,14 @@
+# M3X: stock Flyme A6 mtk-rilproxy.so (MAL <-> RIL bridge) started after rild
+# Must run as radio (uid 1001): AOSP rild's command socket only accepts AID_RADIO,
+# so running (the stock rc's user) or root makes rild drop the connection with
+# "RILD can't accept socket from process root" in a 700/s loop.
+service ril-proxy /system/bin/rilproxy -l mtk-rilproxy.so
+    class core
+    user radio
+    group radio cache inet misc audio log system net_raw readproc
+    socket rilproxy-mal stream 660 radio system
+    setenv LD_PRELOAD /system/lib64/libradstub.so:/system/lib64/libutilscallstack.so
+    disabled
+
+on property:init.svc.rild=running
+    start ril-proxy

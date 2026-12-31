@@ -198,3 +198,16 @@
   无 BadParameter/回退；`pm clear com.example.piliplus` 后默认设置（`setting.hive` 142 B 无 `hardwareDecoding`）冷启动无 toast，
   SurfaceFlinger latency 51.76/58.08/59.45 fps（60 Hz 封顶）；1080p vidbench AVC 91.4 / HEVC 77.7 fps；静音 `volume_music=0`。
   设备未重启，仍 bind `vdec_c12b.so`；下次整包刷入后 ROM 内置 `d8e92f2d…` 生效，`/data/m3xv` bind 与 boot hook 可删。详见 README 末节。
+
+- 会话 38462016189393154 13:52：**VoLTE 突破与设备掉线**——IMS 成功注册（`Reg[0]=Registered`/`SMS[0]=Registered`，关键：先起 `imspa_cli_new` 再起 stack/ua/imcb），10086 首次到 ACTIVE（`libvoltecompat32 v42` 12034 改写）。
+  随后发现本地挂断只发 AT+CHUP、不发 SIP BYE，导致第二通失败；已在 `device/meizu/m3x/rilshim/m3x_rilshim.c` req12 改为注入 CCCI 100063（IMCB→UA 12037 mo_hangup_req），编译出 `/private/tmp/m3x-ims/libm3xrilshim_p117.so`（md5 `46d5e9c699f941ac7a747727c52da070`）。
+  **13:39 起手机从 USB 完全消失**（上次成功 adb 13:40 左右 uptime 20s/boot 未完成/SIM 空，随后 `ioreg` 无手机 USB），未部署 p117、未验证挂断。已挂主机侧 watcher `/private/tmp/m3x-ims/auto_deploy_p117.sh`（日志 `/tmp/m3x_auto_p117.log`）：设备重新上线并 boot_completed=1 后自动 push p117、写 `/system/vendor/lib64` + `/data/local/tmp/m3x_boot_backup/libm3xrilshim.so`、重启 RIL 并跑 `m3x_ims_boot.sh`。其它会话若设备回来请先看 `/tmp/m3x_auto_p117.log`，避免同时重启 rild。
+
+
+- 会话 38462016189393154 15:25：**收短信实测通过 + boot_fix/cycle 修复**。p118 挂断闭环后，用第三方平台 HTTP 登录验证码接口（未用本机卡发送短信）
+  触发真实入站短信：15:18:45 `MESSAGE sip:...` → UA → rild `RILSHIM: SMS URC id=1003 ... hexlen=254 bad=0` → `content://sms/inbox/9`
+  （address 1069101660041004034，返利网验证码 3549），logcat `SmsReceiver.deliverSmsMessages` / `Received SMS message 17 in conversation 9`；
+  随后 15:20:57 拨 10000、15:21:08 `req12 cid=1`→UA `VOLTE_MO_HANGUP_REQ`→SIP `BYE`→`state_change/0/1/NULL` 回归通过。
+  修复两处重启风险：1) `m3x_boot_fix.sh` 删除旧 `m3x_wifi_fix.sh/m3x_wifictl.dex/init.m3x_wifi_fix.rc` restore 及启动逻辑，改为确保 native `m3x_wifid` 运行，
+  并开头 `chmod 777 /data/local/tmp`（md5 `e2b8e62959a32007446f923102bbdf82`，仓库 `tools/device-fixes/` 已同步）；2) `m3x_cycle_mobile.sh` 在 rild 起来后增加 `sleep 10`
+  再注入 CFUN，避免抢 mtk-ril `AT+CPIN?` 导致 AT ch0 卡死（md5 `9ae4c9717b0a131fe06b9aefc4ec56c8`）。当前 LTE/IMS/WiFi 正常，未重启；ROM 底层化仍待办（见 README 末节）。

@@ -47,6 +47,7 @@ service imsm-daemon /system/bin/volte_imsm_md
 
 
 on post-fs-data
+    setprop ril.mal.socket m3x-mal
     setprop ril.mal 1
 
 #

@@ -2045,3 +2045,52 @@ Re-checked the "GPU pinned at 230 MHz" story on the live device after a fresh bo
   - 吞吐回归：`m3x_vidbench auto` 1080p AVC 300 帧 **91.4 fps**、HEVC 300 帧 **77.7 fps**（cpu_frac 0.96/0.93），远超 60 Hz。
   - 设备当前：PiliPlus 为清数据后的默认设置（未写回 `mediacodec-copy`）；`/system/lib/libMtkOmxVdecEx.so` 仍 bind `vdec_c12b.so`；
     `/data/m3xv/vdec.so` 旧 deploy 版未改；未 reboot。下次整包刷入后 ROM 内置 vendor 版 `d8e92f2d…` 生效，`/data` bind 与 boot hook 可删。
+
+
+## 2026-12-31 13:30–13:50 会话：VoLTE 首次注册成功并拨通 10086；定位挂断未发 SIP BYE 的链路缺口（shim p117 已编译）
+
+- **IMS 启动失败根因（已被验证）**：`m3x_ims_boot2/3.sh` 先把 `volte_stack/ua/imcb` 拉起再起 `imspa_cli_new`。
+  IMCB 一连接 IMSM 就发 100516 → IMSM 发 900008，此时 imspa 还没连上，900008 丢失，IMS 永远 Registration cause=7。
+  **正确顺序是先起 imspa，再起 stack→ua→imcb**（`rebuild_ims_v35.sh` / `m3x_ims_boot.sh` 原顺序）。
+  13:32 用旧 `m3x_ims_boot.sh` 一次成功：`imspa` 先收到 900008→发 900009 ACK（netId=101 iface=ccmni0）→收到 900403→回 900404；
+  `Reg[0] = Registered`，`SMS[0] = Registered`，`v42` 的 v40 12034 改写也生效（`BWCNF_UA_REWRITE off8=1 off12=1`）。
+- **首次拨通 10086 到 ACTIVE**（13:33:29–13:33:43，`call_v42.log`）：183→PRACK→200 OK→ACK→`call_session_set_state: call [1] from state[DELIVERED] to state[ACTIVE]`；
+  Telecom `setCallState DIALING -> ACTIVE`。说明 12034 的 off8/off12 改写后呼叫侧 precondition/带宽确认可通过（`set_cnf_bw` 仍日志 `[0]`，但不再被 CANCEL）。
+- **发现挂断缺口**：本地挂断走 `M3XIMSRIL: req12 hangup cid=1 AT+CHUP r=0`，只发 AT 给 modem，**IMCB/UA 完全没收到挂断**
+  （无 mo_hangup_req，无 SIP BYE，UA call [1] 仍 ACTIVE）。随后第二次拨号 183 重传但 UA 报
+  `call_message_read_sip_msg: The message is for the last call object` 并超时 abort INVITE（CSeq 4）。
+- **挂断 CCCI 消息确认**：反汇编 `volte_imcb.orig` 的 CCCI 分发表，msg_id **100063** → 0x39474 `imcb_imc_cc_mo_hangup_ind_handler` →
+  发 UA **12037**（`VOLTE_MO_HANGUP_REQ`）。手工注入 100063（3456B 头同 100054，payload: +0 acct=0，+8 "cell0"）后实测 IMCB 日志
+  `[process_msg] msg_id=100063`、`get cell id = 'cell0'`、UA `event/recv/0/0/mo_hangup_req`→`mo_hangup_cnf`
+  （当时无活动 call，UA 日志 `call_session_search_by: no find exit` / `call_id=[0]`，属预期）。
+- **shim 修复已写源码并编译**：`device/meizu/m3x/rilshim/m3x_rilshim.c` req12 改为优先注入 CCCI 100063（写 m3x_inject.tmp→rename），失败才回退 AT+CHUP。
+  编译产物 `/private/tmp/m3x-ims/libm3xrilshim_p117.so`（51856 B，md5 `46d5e9c699f941ac7a747727c52da070`，仍 `-O1`）。**尚未部署**。
+- **事故**：13:39 再次拨号测试时（同时起 `tcpdump -i any` 抓 RTP）手机从 USB 消失（疑似重启/掉电），约 18s 后短暂回来（uptime 20s、boot 未完成、SIM 空），
+  随即再次离线且 `ioreg` 无 USB 设备；**截至 13:50 未恢复，p117 未部署、挂断→SIP BYE 实测未完成**。
+  另：重启后 SIM/WiFi 自动恢复未验证（boot 未跑完即掉线）。
+
+
+## 2026-12-31 15:10–15:25 会话：p118 挂断闭环后验证收短信；修复开机脚本 WiFi 冲突与 cycle AT 竞争
+
+- **重启后收短信实测通过（未用本机卡发任何短信）**：通过第三方平台登录验证码接口（返利网 HTTP 接口，仅请求平台下发到本机号）
+  触发一条真实入站短信，15:18:45 到达。设备侧原始证据：
+  - `vlog_stack_25330.log`：`VoLTE SIPTX: [SIPTX-IO] Recv SIP (240e:f8:f805::28: 5063) <== { MESSAGE sip:[240e:57e:6c0:5614:18f6:449f:5012:fb18]:50001;transport=UDP SIP/2.0 }`
+    （IMS REGISTER 的 Contact 带 `+g.3gpp.smsip`，`Reg[0] enable smsip` 生效）。
+  - `logcat`：`RILSHIM: SMS URC id=1003 in_len=1872 skip=0 hexlen=254 bad=0 head=099164000339240602F02413`
+    → `MessagingApp: SmsReceiver.deliverSmsMessages` → `ReceiveSmsMessageAction: Received SMS message 17 in conversation 9, uri = content://sms/inbox/9`。
+  - `content query --uri content://sms/inbox --sort "_id DESC"`：`_id=9 date=1798701525996 address=1069101660041004034 body=【返利网】3549(返利网验证码)...`。
+  - 此前 `ID 2..7` 的旧短信时间戳均在 13:00 前（当时还在 CS 域），现在 IMS SMS 路径已补齐，收短信闭环。
+- **短信后电话回归**：15:20:57 `req10 injected CCCI 100054 addr="10000"` → 15:21:08 `req12 injected CCCI 100063 cid=1`
+  → UA `VOLTE_MO_HANGUP_REQ` → `BYE sip:Anonymous@[240e:f8:f805::28]:5062` → `state_change/0/1/NULL`，挂断仍闭环。
+- **修复 `m3x_boot_fix.sh` 的 WiFi 冲突与重启权限（重要）**：12:10 WiFi 会话已改为 native `/system/bin/m3x_wifid`（`init.m3x_wifid.rc`），
+  但旧 boot_fix 仍从 `m3x_boot_backup` restore 旧的 `m3x_wifictl.dex`/`m3x_wifi_fix.sh`/`init.m3x_wifi_fix.rc` 并启动 `m3x_wifi_fix.sh`，
+  下次重启会与 `m3x_wifid` 抢 wpa ctrl socket。已删除这 3 条 restore 和旧启动逻辑，改为检测 `init.svc.m3x_wifid` 非 running 时 `setprop ctl.start m3x_wifid`；
+  并在脚本开头 `chmod 777 /data/local/tmp`，避免重启后 `/data/local/tmp` 权限回到 771 导致 rild 写 `m3x_inject.tmp` errno=13。
+  设备 `/data/local/tmp/m3x_boot_fix.sh` 与仓库 `tools/device-fixes/m3x_boot_fix.sh` 同步，md5 `e2b8e62959a32007446f923102bbdf82`（保留 video 段）。
+- **修复 `m3x_cycle_mobile.sh` AT 通道竞争**：原脚本 rild 刚起 2s 就写 `AT+CFUN=0/1` 到 `m3x_at`，会与 mtk-ril 自身 `AT+CPIN?` 抢 ch0，
+  实测造成 `AT1 cmd="AT+CPIN?" -> -5`、`MON ch0 px0 STUCK`、`ABORT_NO_LTE`。现改为 ril-proxy 起来后再 `sleep 10` 等 mtk-ril AT bring-up 完成；
+  设备脚本与仓库 `tools/device-fixes/m3x_cycle_mobile.sh` 同步，md5 `9ae4c9717b0a131fe06b9aefc4ec56c8`。
+- **当前状态（15:21）**：`sim=LOADED net=LTE op=46011 rild=23637 ims=25328 25330 25331 25332`，WiFi `192.168.5.47/24` 默认网络（Score 60/VALIDATED），
+  `Reg[0]=Registered`，收短信真机实测通过，10000 拨通/挂断回归通过；设备未重启（等待下次自然重启验证 boot_fix 新脚本）。
+- **仍待完成**：全部修复的 ROM 底层化（p118/v42/IMS/boot 脚本仍依赖 `/data` backup + bind/脚本，未随 ROM 整包编译）；下次重启后复测 WiFi 自动连接、
+  SIM/LTE/IMS 注册、收短信、拨号挂断；`m3x_boot_mobile.sh` keeper 目前只查 LTE/IMS 进程存在，不查 IMS 注册状态/短信可达性。
