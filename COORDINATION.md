@@ -231,3 +231,14 @@
   后**必须再 `cat /proc/msdc_debug >/dev/null`** 才会真正触发 `msdc0 reset card` / `mmc0: tried to reset card`（只 echo 不读无效），复位后重写成功，
   drop_caches 后回读 p25 md5 **`b75ed14f3e7e4e738bd9d1ec8c7922c5`**。**未 reboot**，运行中仍是旧 DTB，实体音量加需再自然重启一次；
   PiliPlus vdec 仍为 `0efe466d…`。p25 现为 k355，mback 的 k356 尚未写，可由 mback 会话从 k355 继续升级（其 watcher 同样因 `su` 缺失中止）。详见 README 末节。
+
+- mBack 会话 18:13：**Home 键被映射成音量加根因已定位并写入 k357**。对比原厂 `device-info/stock/boot.img` DTB，
+  `/keypad@10010000` 原厂 `mediatek,kpd-sw-rstkey=<102>`（KEY_HOME），我们 DWS 因 `<home_key>VOLUMEUP</home_key>`
+  （及 downloadKey/modeKey 引用 VOLUMEUP）生成 `sw-rstkey=<115>`（KEY_VOLUMEUP）；物理 mBack 按压走 PMIC reset key，
+  导致 `HW keycode=115 using PMIC` 触发音量面板。VM 已把 DWS 三处改为 `HOME` 并重跑 DrvGen，新 DTB 97009 B md5
+  **`b57b8a55609d52756dbbb069b0403f4d`**（仅 sw-rstkey 115→102，其余 kpd 属性与原厂一致，触控/充电/volup 保留）；
+  DWS hunk 已追加进 ambient patch 并提交 push **`e12535b`**（在 `06fa1a3` TEEI 修复之上）。
+  新 `dist/boot-k357-home-16M.img`（16M md5 **`9a468f52ec09ede3dd6fa44818cea7f7`**，Image.gz `4687ac6f…` + 新 DTB
+  `b57b8a55…`）已在 18:13 从 p25=k355 备份到 `/data/local/tmp/p25-backup-k355-20261231-1813.img` 后直接 dd 写入并回读校验；
+  **未 reboot**，当前运行 DT 仍旧 `sw-rstkey=115`、TEEI INIT_START。下次自然重启同时生效 TEEI 忙等待与 KEY_HOME 映射，
+  请其他会话勿覆盖 p25；重启后验证轻触 KEY_BACK / 按压 KEY_HOME、无音量面板及触控/充电/音量加/WiFi/音频回归。

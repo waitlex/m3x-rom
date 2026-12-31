@@ -2219,4 +2219,42 @@ AFTER=b75ed14f3e7e4e738bd9d1ec8c7922c5
 - **未 reboot（按约定）**：当前运行内核仍加载旧 k354 DTB，实体音量加键要等**下一次自然重启**后才生效；p25 已是 k355。
 - mBack 会话的 k356 未写入（其 watcher 同样因重启后 `su` 缺失读到空 md5 而中止），p25 现为 k355，可由 mback 会话在 k355 基础上继续升级 k356。
 
+## 2026-12-31 18:13 mBack 会话：原厂 DTB 对比定位 Home 键被映射成音量加（sw-rstkey=102），生成并写入 k357
 
+### 1) 根因
+
+- 对比原厂 `device-info/stock/boot.img`（偏移 `0x74d36b`，97580 B，md5 `cd137645519ee74e2ac400bc0250c454`）的 DTB：
+  `/keypad@10010000` 中 `mediatek,kpd-sw-rstkey = <102>`（KEY_HOME），`hw-dl-key0 = <17>`、`hw-recovery-key = <17>`、
+  `hw-init-map = <114 115 0 ...>`。我们 k354/k355 的 DTB 中 `sw-rstkey = <115>`（KEY_VOLUMEUP）。
+- 来源是 DWS `mz6757_66_92_m.dws` 的 `<home_key>VOLUMEUP</home_key>`（同模块 `<downloadKey>`/`<modeKey>` 也引用了 VOLUMEUP），
+  DrvGen 因此把 PMIC reset key 映射成 KEY_VOLUMEUP。物理 mBack 键按压走 PMIC reset key 路径，按下时内核日志
+  `kpd: PMIC reset Key generate` / `HW keycode =115 using PMIC`，AudioService 随 `ADJUST_RAISE` 呼出音量调节，
+  正是用户反馈“按下去触发呼出音量调节”的原因。轻触返回依赖 Goodix/TEEI，之前运行中的仍是未含 TEEI 忙等待修复的 k354 内核，
+  所以轻触无响应；k356 尚未写入。
+
+### 2) 修改与编译
+
+- VM 修改 DWS kpd 模块：`<home_key>VOLUMEUP</home_key>` → `HOME`，`<downloadKey>VOLUMEUP VOLUMEDOWN POWER` →
+  `HOME VOLUMEDOWN POWER`，`<modeKey>NC VOLUMEUP VOLUMEDOWN` → `NC HOME VOLUMEDOWN`；重新运行 DrvGen 生成 `cust.dtsi`。
+  与原 k355 DTB 相比仅 `mediatek,kpd-sw-rstkey` 由 115 变为 102；`hw-dl-key0=17`、`hw-recovery-key=17`、`hw-init-map=(114,115,...)`
+  均与原厂一致，触控/充电/音量加 DWS 修改保留。
+- 新 DTB `/home/user/build/m3x-home-dtb.bin`（97009 B，md5 **`b57b8a55609d52756dbbb069b0403f4d`**），
+  已验证 `/keypad@10010000` 属性：sw-rstkey=102、hw-rstkey=17、sw-pwrkey=116、hw-pwrkey=8、init-map=(114,115,0...)、dl-key0=17、recovery-key=17。
+- 已将 DWS hunk 追加进 `kernel-318` 的 `kernel/patches/kernel-3.18-treble-ambient.patch`（基于 `06fa1a3`，即含 TEEI
+  NT_SCHED_T 忙等待修复），patch dry-run/实打通过；提交 **`e12535b`**（`kernel: restore Meizu mBack HW reset key mapping to
+  KEY_HOME in DWS`），已 push 到 `origin/kernel-318`。
+- 新 16M boot 镜像 `dist/boot-k357-home-16M.img`（同 `/private/tmp/m3x-kwork/boot-k357-home-16M.img`）：
+  在 k356 基础上替换 DTB 偏移 `0x73446a` 起 97009 B 为新 DTB；kernel payload = `Image.gz`（7552106 B，md5
+  `4687ac6f4ed5d2941a959b1085b08971`，含 TEEI 忙等待修复）+ 新 DTB（97009 B），boot header `kernel_size=7649115`，
+  ramdisk 及之后与 k356 逐字节一致。16M 镜像 md5 **`9a468f52ec09ede3dd6fa44818cea7f7`**。
+
+### 3) 设备写入与当前状态
+
+- 18:13 设备 adb online 且 adb shell 直接 root（uid=0，无 `su`）。写前 p25 已是视频会话 18:06 写入的 k355
+  `b75ed14f3e7e4e738bd9d1ec8c7922c5`；已备份到 `/data/local/tmp/p25-backup-k355-20261231-1813.img`（md5 校验一致）。
+- push `/data/local/tmp/boot-k357-home-16M.img`（md5 校验 `9a468f52…`）后直接 dd 写入 p25（本次无 WP 错误，4096 blocks 写满 16 M），
+  sync 后回读 p25 md5 **`9a468f52ec09ede3dd6fa44818cea7f7`**，写成功。
+- **未 reboot**：当前 uptime 约 1094 s，运行中的 DT 仍是旧 `sw-rstkey=115`、`soter.teei.init=INIT_START`、`m3x_mbackd` 仍在重试。
+  下次自然重启将加载 k357，同时生效 TEEI 忙等待轮询修复与 `sw-rstkey=102`（KEY_HOME），并保留触控/充电/音量加修复。
+- 重启后请验证：`soter.teei.init=INIT_OK`、`m3x_mbackd` 存活、轻触 mBack 上报 KEY_BACK(158)、按压上报 KEY_HOME(102)
+  且不再呼出音量面板；并回归触控、充电、音量加、WiFi、音频、LocalSend 等既有修复。其他会话请勿再覆盖 p25。
