@@ -1677,3 +1677,10 @@ Re-checked the "GPU pinned at 230 MHz" story on the live device after a fresh bo
   /data/local/tmp/{m3x_vdec_boot.sh,m3x_vdec_boot.log,m3x_gpufreq.sh,m3x_gpufreq.log,m3x_boot_fix.sh,
   codecprobe.dex,m3x_vidbench,bbb_1080_h264_10s_10MB.mp4,bbb_1080_h265_10s_10MB.mp4}。
 - 本地：/tmp/m3x-video/{deploy/,jprobe/,m3x_vdec_boot.sh,m3x_vidbench.c,thrmon.sh,pili/}。
+
+### 12-31 11:50 轮：按 COORDINATION §2.8 将性能/GPU 修复全部下沉 ROM 底层
+- 内核（已提交并推送 `kernel-318`）：GPU DVFS governor（`mt_gpufreq_gov` kthread，100ms 采样 + 4 样本峰值窗口 + 空闲 flush）与 HPS `down_times` 默认 `MAX_CPU_DOWN_TIMES` + proc 写入 clamp，提交 `7179918` / `58c4065`；补丁 `kernel/patches/m3x-perf-kernel.patch` 由 `.github/workflows/kernel-318-m3x.yml` 在 ambient patch 之后应用，随内核镜像固化进 boot。
+- 删除 device 树的用户态兜底脚本：`init.m3xgpufreq.rc`、`m3x_gpufreq.sh`、`init.m3xperf.rc`、`m3x_perf_fix.sh`，并从 `device/meizu/m3x/device.mk` / `rootdir/Android.mk` 移除打包项，不再以 init 起 sh 脚本挂起。
+- M3XWRAP16 kmsg 空转子进程改为 boot ramdisk 二进制固化：新增 `tools/fix_ramdisk_init.py`，将 ramdisk `/init`（md5 `7e8e6e4c923952784b073c85511c088e`）文件内偏移 `0x18750` 的 `bl fork`（`0x94002617` → `0x225fac`）改为 `mov w0,#1`（`0x52800020`），第二个 fork 不再产生 syslog 8MB 轮询子进程（hb/wd 子进程保留）。
+- 已将该补丁打入 p25 待生效的合并镜像：`boot-merged-16M.img`（md5 `824a8e0c…`）→ `boot-k354-merged-16M.img`（16,777,216 B，md5 `f7b2663e1f804121bf981761b8179fdd`，与 merged 仅差 4 字节 @7751860），归档 `dist/boot-k354-merged.img`；原 p25 备份 `/data/local/tmp/p25-backup-merged-824a8e0c.img`；写 p25 回读 md5 `f7b2663e…` 一致（按 §2.3 未 reboot，待下次自然重启生效，内核/DTB/mback/充电/触控未改）。
+- 当前运行实例仍为 k352；已在线杀掉残留 kmsg spinner 子进程（原 ticks 179471），未动其他会话文件。

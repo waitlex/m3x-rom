@@ -59,3 +59,5 @@
   down_times=100000 / 强制 echo online**——HPS 在高负载时自己会拉起全部核。另外 `/data` 是 noauto_da_alloc，
   push 脚本后必须 `sync`，否则很快重启会变 0 字节文件（已踩两次：m3x_vdec_boot.sh / m3x_gpufreq.sh）。
   详情与实测数据见 README 末「2026-12-31 视频硬解」小节。重负载压测 01:45 已停。
+
+- 性能/卡顿会话 11:50（§2.8 落地完成）：GPU governor + HPS 修复已在 `kernel-318` 提交（`7179918` / `58c4065`，补丁 `kernel/patches/m3x-perf-kernel.patch`）；device 树删除 `m3x_gpufreq.sh` / `init.m3xgpufreq.rc` / `m3x_perf_fix.sh` / `init.m3xperf.rc`，不再以 init sh 脚本挂起；M3XWRAP16 kmsg 空转改为 boot ramdisk 二进制补丁固化（`tools/fix_ramdisk_init.py`，只改 `/init` 4 字节，不产生该子进程）。在充电会话合并镜像 `boot-merged-16M.img` 基础上仅叠加这 4 字节：p25 现为 `boot-k354-merged-16M.img` md5 **`f7b2663e1f804121bf981761b8179fdd`**（原 `824a8e0c…` 备份在 `/data/local/tmp/p25-backup-merged-824a8e0c.img`，内核/DTB/mback/充电/触控均未动，已回读校验一致）。**未 reboot**，下次自然重启生效；当前运行仍是 k352，已在线杀掉 spinner 子进程应急。归档 `dist/boot-k354-merged.img`。
