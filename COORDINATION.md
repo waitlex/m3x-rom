@@ -189,3 +189,12 @@
   4) PiliPlus「无法加载解码器」toast 的修复是应用设置 `hardwareDecoding=mediacodec-copy`（`setting.hive`，应用数据层，非 ROM 层），清应用数据会回默认，需重设。
   5) 设备未重启、运行态未动（仍 10:17 旧镜像 + bind：vdec `8f4e6756…`、policy `4b50600d…`、`/dev/Vcodec` 0666）；`/data` hook 暂留。
      下次整包刷入新镜像即切到 ROM 内置版（vdec `46512a98…`），届时 `/data/m3xv` 与 boot hook 可删。其他会话请勿再动 `/data/m3xv` 与 video 配置。
+
+- 视频会话 13:35（修复 PiliPlus 清数据后默认 Surface 零拷贝硬解，main 提交 `76e0ba4`）：此前 12:10 条 4) 里「toast 只能靠应用设置
+  `hardwareDecoding=mediacodec-copy`」已作废——根因是 MTK vdec `SetParameter` 对 Android 10 ACodec 的 12 个 metadata 输出缓冲
+  （min3+undequeued6+extra3）先拒绝（`BadParameter 0x80001005`）又覆盖成 22/6。已对 `vendor/meizu/m3x/proprietary/lib/libMtkOmxVdecEx.so`
+  打 3 处 4 字节 NOP（`0x14610`/`0x149cc`/`0x14a3e`，脚本 `tools/vdec/patch_vdec_anw.py`），新 md5 `d8e92f2d6598ecbf304fe7880dd8c9b1`。
+  设备侧用同代码 `vdec_c12b.so`（`0efe466d…`）验证：cap7 见 `OutputBuffers = 22 (12)`、12 个 UseBuffer、`output port populated`、
+  无 BadParameter/回退；`pm clear com.example.piliplus` 后默认设置（`setting.hive` 142 B 无 `hardwareDecoding`）冷启动无 toast，
+  SurfaceFlinger latency 51.76/58.08/59.45 fps（60 Hz 封顶）；1080p vidbench AVC 91.4 / HEVC 77.7 fps；静音 `volume_music=0`。
+  设备未重启，仍 bind `vdec_c12b.so`；下次整包刷入后 ROM 内置 `d8e92f2d…` 生效，`/data/m3xv` bind 与 boot hook 可删。详见 README 末节。

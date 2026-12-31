@@ -8,7 +8,7 @@ bind mount 或开机 hook（COORDINATION.md §2 第 8 条）。
 
 | ROM 文件 | 来源 |
 |---|---|
-| `/system/lib/libMtkOmxVdecEx.so` | `vendor/meizu/m3x/proprietary/lib/libMtkOmxVdecEx.so`，md5 `46512a9816e72f75c2e6abf3d411f64a` |
+| `/system/lib/libMtkOmxVdecEx.so` | `vendor/meizu/m3x/proprietary/lib/libMtkOmxVdecEx.so`，md5 `d8e92f2d6598ecbf304fe7880dd8c9b1`（`46512a98…` + Surface/ANW 输出计数补丁 `76e0ba4`） |
 | `/system/lib/libClearMotionFW.so` | `vendor/meizu/m3x/proprietary/lib/libClearMotionFW.so`，md5 `821ecd4ce28f215572ba6652884b4179`（Flyme 原厂） |
 | `/system/lib/librrc.so` | `vendor/meizu/m3x/proprietary/lib/librrc.so`，md5 `142a49b511a49a10d1d95cb4544fea69`（Flyme 原厂） |
 | `/system/lib/libm3xfence.so` | `vendor/meizu/m3x/proprietary/lib/libm3xfence.so`，md5 `4b942626339506feaee24d2360e2e6ab`（本目录 `m3x_fence_shim.c`） |
@@ -28,7 +28,13 @@ bind mount 或开机 hook（COORDINATION.md §2 第 8 条）。
 1. `libMtkOmxVdecEx.so`（原厂 md5 `1c63fb13…`）：用 LIEF 把 `DT_NEEDED` 中的
    `/data/m3xv/fence.so` → `libm3xfence.so`（剩余 NUL 填充）、
    `/data/m3xv/clear.so` → `libClearMotionFW.so`，其余 17 个 NEEDED 保持原厂标准名；
-   dynsym 未变。产物 md5 `46512a9816e72f75c2e6abf3d411f64a`。
+   dynsym 未变。随后用 `patch_vdec_anw.py` 幂等打 3 处 4 字节 NOP（ARM Thumb 指令，
+   修复 Android 10 ACodec 默认 Surface/metadata 零拷贝硬解输出计数，提交 `76e0ba4`）：
+   - `0x14610` `bhi.w 0x14e2a` → NOP：`SetParameter` 不再拒绝 `nBufferCountActual` 增大（原 `BadParameter 0x80001005` 来源）；
+   - `0x149cc` `str.w r6,[r4,#0x1f4]` → NOP：不再用 `MaxDPB(16)+6=22` 覆盖调用方传入的输出缓冲计数；
+   - `0x14a3e` `str.w r1,[r4,#0x1f4]` → NOP：不再把输出计数重置为 `mOutputBufExtra(3)+3=6`。
+   产物 md5 `d8e92f2d6598ecbf304fe7880dd8c9b1`（与设备测试用 deploy 变体 `vdec_c12b.so 0efe466d…`
+   代码偏移一致，仅 NEEDED 字符串因路径长度不同有 35 字节差异）。
 2. `libClearMotionFW.so`：原厂文件未改（原厂 NEEDED 为 `librrc.so`，与 ROM 中 `librrc.so` 同名解析）。
 3. `libm3xfence.so`：`m3x_fence_shim.c` 用 NDK（armv7a, API 23）编译：
    ```
@@ -62,17 +68,20 @@ bind mount 或开机 hook（COORDINATION.md §2 第 8 条）。
 ```
 getprop ro.build.version.release            # 10
 ls -l /dev/Vcodec                           # crw-rw-rw- media system 160,0
-md5sum /system/lib/libMtkOmxVdecEx.so       # 46512a9816e72f75c2e6abf3d411f64a
+md5sum /system/lib/libMtkOmxVdecEx.so       # d8e92f2d6598ecbf304fe7880dd8c9b1
 grep -c "OMX.MTK.VIDEO.DECODER" /system/etc/mtk_omx_core.cfg   # 15 行表
 ls -l /system/vendor/etc/seccomp_policy/mediacodec.policy
 # 播放时 logcat -b main -s MediaCodecList Mtk_OMX_GetHandle 应见 OMX.MTK.VIDEO.DECODER.AVC/HEVC
 ```
 
-## PiliPlus 的「无法加载解码器」toast
+## PiliPlus 的「无法加载解码器」toast（已按 ROM 底层修复，提交 `76e0ba4`）
 
-不是 ROM 层问题：mpv 默认 `hwdec=mediacodec,auto-safe` 先尝试 Surface 直通，
-老 MTK OMX 的 `SetParameter` 拒绝改 output buffer count（`BadParameter 0x80001005`），
-ACodec 失败弹出 toast 后 0.3 s 自动回退 ByteBuffer 硬解。把 PiliPlus 设置
-`hardwareDecoding` 改为 `mediacodec-copy`（应用 `setting.hive`，非 ROM）后冷启动无 toast、
-直接 `mIsUsingNativeBuffers(0)` 硬解，SurfaceView 59.0–59.4 fps。清应用数据会恢复默认，
-需重设。
+mpv 默认 `hwdec=mediacodec,auto-safe` 会先尝试 Surface metadata 零拷贝硬解。Android 10
+ACodec 按 `nBufferCountMin(3) + minUndequeued(6) + extra(3) = 12` 配置输出缓冲；老 MTK
+vdec 的 `SetParameter` 先用 `bhi.w` 拒绝 12 > 6（`BadParameter 0x80001005`），随后又把
+内部计数写成 22 / 6，导致 ACodec 配缓冲失败 → toast → 0.3 s 后回退 ByteBuffer (`mediacodec-copy`)
+硬解。本次 3 处 NOP 补丁让 vdec 保留调用方传入的 12，ACodec 的 12 个 metadata `UseBuffer`
+全部注册、`output port populated`，直接进入 Surface 零拷贝渲染，清应用数据恢复默认设置
+（`setting.hive` 142–164 B，无 `hardwareDecoding` 键）后冷启动也无 toast、无回退。
+实测清数据后静音播放 PiliPlus 视频 170001：SurfaceFlinger latency 59.0–59.9 fps（60 Hz vsync
+封顶）；1080p `m3x_vidbench auto`：AVC 91.4 fps / HEVC 77.7 fps。不再需要写 `mediacodec-copy`。

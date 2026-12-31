@@ -2020,3 +2020,28 @@ Re-checked the "GPU pinned at 230 MHz" story on the live device after a fresh bo
 - **设备现状（未重启、未动设备）**：当前运行实例仍是 10:17 那次启动的旧镜像 + `/data/m3xv` bind（`/system/lib/libMtkOmxVdecEx.so` md5 `8f4e6756…`、
   `libperfservicenative.so` `f5e3b2a3…`、video xml `c353d496…`、seccomp policy `4b50600d…`、`/dev/Vcodec` `crw-rw-rw- media system`）；`m3x_vdec_boot.sh` hook 保留，
   **下次整包刷入（或重启后由新镜像启动）即切换到 ROM 内置版本（vdec `46512a98…`），届时 `/data/m3xv` bind 与 boot hook 均冗余，可移除。**
+
+
+## 2026-12-31 13:25–13:35 视频会话：ROM 层修复 PiliPlus 清数据后默认 Surface 零拷贝硬解（提交 `76e0ba4`）
+
+- **根因**：清数据后 PiliPlus 设置回到默认 `hardwareDecoding=mediacodec,auto-safe`，mpv 先走 Surface metadata 零拷贝硬解。
+  Android 10 ACodec `configureOutputBuffersFromNativeWindow` 按 `nBufferCountMin(3)+minUndequeued(6)+extra(3)=12` 调 `SetParameter`；
+  MTK `MtkOmxVdec::SetParameter` 用 `bhi.w` 拒绝 12>6 返回 `BadParameter 0x80001005`（cap2 连续 12/11/10/9 全拒），
+  并把内部输出计数写成 `MaxDPB+6=22` 后又重置为 `mOutputBufExtra+3=6`；ACodec 失败 → toast → 0.3 s 回退 ByteBuffer
+  （`mIsUsingNativeBuffers(0)`）。仅跳过 guard（`vdec_allowbc.so`）会 6 次 UseBuffer 拒绝；只取消重置保留 22 会因只交 12 个
+  buffer 死等（cap6，运行时 `[0x1f4]=22`、`[0x250]=12`、`[0x204]=0`）。
+- **修复**：`vendor/meizu/m3x/proprietary/lib/libMtkOmxVdecEx.so`（原 md5 `46512a98…`）用 `tools/vdec/patch_vdec_anw.py` 幂等打
+  3 处 4 字节 NOP：`0x14610` 去掉计数增长拒绝、`0x149cc` 去掉写 22、`0x14a3e` 去掉写 6，保留 ACodec 传入的
+  `nBufferCountActual=12`。新 md5 `d8e92f2d6598ecbf304fe7880dd8c9b1`；`tools/vdec/README.md` 同步更新。
+- **设备验证（静音 `volume_music=0`，未重启）**：
+  - 设备当前仍是旧镜像 + `/data/m3xv` bind；本轮测试 bind 同代码 deploy 变体 `/data/m3xv/vdec_c12b.so`
+    （md5 `0efe466d8437b854187735b3c3a78163`，与仓库 vendor 版仅 35 字节 NEEDED 字符串差异）到 `/system/lib/libMtkOmxVdecEx.so`。
+  - cap7（13:25:07）原始日志：`enableAndroidNativeBuffers enable(1)` / `storeANWBufferInMetadata` /
+    `SetParameter: VDEC_DRV_PIXEL_FORMAT_YUV_420_PLANER_MTK` / `MaxDPBNumber = 16, OutputBuffers = 22 (12)` /
+    `UseBuffer:: clear mFrameBuf` / `output port populated`；无 `BadParameter`、`Failed to allocate buffers`、`Could not open codec`。
+  - 清数据复测：`pm clear com.example.piliplus` → `setting.hive` 新建 142 B（md5 `d54476622521dd49129bd0b9431f40f7`，无
+    `hardwareDecoding` 键），冷启动 `bilibili://video/170001` 关闭更新弹窗后可播、无 toast；`dumpsys SurfaceFlinger --latency`
+    连续采样 **51.76 / 58.08 / 59.45 fps**（启动首段后稳定 59+，60 Hz vsync 封顶）；此前默认设置测试 59.92 / 52.48 / 59.91 fps。
+  - 吞吐回归：`m3x_vidbench auto` 1080p AVC 300 帧 **91.4 fps**、HEVC 300 帧 **77.7 fps**（cpu_frac 0.96/0.93），远超 60 Hz。
+  - 设备当前：PiliPlus 为清数据后的默认设置（未写回 `mediacodec-copy`）；`/system/lib/libMtkOmxVdecEx.so` 仍 bind `vdec_c12b.so`；
+    `/data/m3xv/vdec.so` 旧 deploy 版未改；未 reboot。下次整包刷入后 ROM 内置 vendor 版 `d8e92f2d…` 生效，`/data` bind 与 boot hook 可删。
