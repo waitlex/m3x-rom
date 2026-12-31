@@ -37814,6 +37814,17 @@ diff --git a/drivers/misc/mediatek/dws/mt6757/mz6757_66_92_m.dws b/drivers/misc/
  				NC NC NC NC NC NC NC NC NC
  				NC NC NC NC NC NC NC NC NC
  				NC NC NC NC NC NC NC NC NC
+@@ -2285,7 +2285,7 @@
+-            <downloadKey>VOLUMEUP VOLUMEDOWN POWER</downloadKey>
+-            <modeKey>NC VOLUMEUP VOLUMEDOWN</modeKey>
++            <downloadKey>HOME VOLUMEDOWN POWER</downloadKey>
++            <modeKey>NC HOME VOLUMEDOWN</modeKey>
+             <pwrKeyEint_gpioNum>0</pwrKeyEint_gpioNum>
+             <pwrKeyUtility>POWER</pwrKeyUtility>
+-            <home_key>VOLUMEUP</home_key>
++            <home_key>HOME</home_key>
+             <bPwrKeyUseEint>false</bPwrKeyUseEint>
+             <bPwrKeyGpioDinHigh>false</bPwrKeyGpioDinHigh>
 diff --git a/arch/arm64/boot/dts/mz6757_66_92_m.dts b/arch/arm64/boot/dts/mz6757_66_92_m.dts
 --- a/arch/arm64/boot/dts/mz6757_66_92_m.dts
 +++ b/arch/arm64/boot/dts/mz6757_66_92_m.dts
