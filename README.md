@@ -1989,7 +1989,7 @@ Re-checked the "GPU pinned at 230 MHz" story on the live device after a fresh bo
   `m3x_wifid` 以进程 PID 4604 运行，下次重启由 `init.m3x_wifid.rc`（`sys.boot_completed=1`）自动拉起。
 - `tools/device-fixes/` 里的 `m3x_wifi_fix.sh` / `wifictl` 仅留作历史记录与排障参考，不再进入 ROM 构建，设备上已移除。
 
-### 12-31 12:10 轮：视频硬解按 COORDINATION §2 第 8 条整体下沉到 ROM 底层（已提交）
+### 12-31 12:10 轮：视频硬解按 COORDINATION §2 第 8 条整体下沉到 ROM 底层（已提交 `3166128`）
 
 把此前靠 `/data/m3xv` 5 个文件 bind 到 `/system` + `/dev/Vcodec` chmod 666 + `m3x_boot_fix.sh` hook 调
 `m3x_vdec_boot.sh` 的临时硬解方案，全部改造为 ROM 构建产物（device 树 / vendor 树，随整包镜像固化，不再依赖任何 /data 脚本）：

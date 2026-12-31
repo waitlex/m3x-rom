@@ -176,7 +176,7 @@
   已部署，旧的 init.m3x_wifi_fix.rc / m3x_wifi_fix.sh / m3x_wifictl.dex 已删（备份 /data/local/tmp/*bak*20261231）；
   旧服务 m3x_wifi_fix 已 stop，当前 m3x_wifid PID 4604 运行，日志 state=COMPLETED，WIFI 仍 VALIDATED/Score60/默认网络。重启后由 init rc 拉起。
 
-- 视频会话 12:10（按 §2 第 8 条完成 ROM 底层化并提交）：视频硬解已全部下沉 ROM 构建产物，不再依赖 `/data/m3xv` bind / `/data/local/tmp/m3x_vdec_boot.sh` / `m3x_boot_fix.sh` hook。
+- 视频会话 12:10（按 §2 第 8 条完成 ROM 底层化并提交，main `3166128`）：视频硬解已全部下沉 ROM 构建产物，不再依赖 `/data/m3xv` bind / `/data/local/tmp/m3x_vdec_boot.sh` / `m3x_boot_fix.sh` hook。
   1) vendor 预编译（`m3x-vendor.mk` + `proprietary-files.txt`）：`libMtkOmxVdecEx.so`（md5 46512a98…，NEEDED 已改为标准名
      `libClearMotionFW.so`/`libm3xfence.so`）、`libClearMotionFW.so`（原厂 821ecd4c…）、`librrc.so`（原厂 142a49b5…）、
      `libm3xfence.so`（shim 4b942626…）、`libmtkshim_gfx.so`（f49faa1e…）、`libperfservicenative.so`（stub f5e3b2a3…，与 11:37 音频会话设备侧一致）。
