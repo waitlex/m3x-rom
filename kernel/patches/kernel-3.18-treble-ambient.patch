@@ -37834,3 +37834,191 @@ diff --git a/arch/arm64/boot/dts/mz6757_66_92_m.dts b/arch/arm64/boot/dts/mz6757
  			slew-rate = <1>;
  			output-high;
  		};
+diff --git a/drivers/misc/mediatek/teei/V1.0/tz_driver/include/nt_smc_call.h b/drivers/misc/mediatek/teei/V1.0/tz_driver/include/nt_smc_call.h
+--- a/drivers/misc/mediatek/teei/V1.0/tz_driver/include/nt_smc_call.h
++++ b/drivers/misc/mediatek/teei/V1.0/tz_driver/include/nt_smc_call.h
+@@ -10,6 +10,8 @@
+ #ifndef SMC_CALL_H_
+ #define SMC_CALL_H_
+ 
++#include <linux/delay.h>
++
+ /*This field id is fixed by arm*/
+ #define ID_FIELD_F_FAST_SMC_CALL            1
+ #define ID_FIELD_F_STANDARD_SMC_CALL        0
+@@ -132,6 +134,40 @@
+ 
+ 
+ 
++/* Old (2017) Flyme uTos requires host to keep scheduling TOS while a call
++ * returns x2 == 1 (busy).  Restore the cooperative polling loop used by the
++ * original 5.2.8.3 driver: sleep 1ms and issue NT_SCHED_T until it is no
++ * longer busy. */
++static inline uint64_t nt_sched_t_once(void)
++{
++	uint64_t ret;
++
++	__asm__ volatile(
++	/* ".arch_extension sec\n" */
++	"mov x0, %[fun_id]\n\t"
++	"mov x1, #0\n\t"
++	"mov x2, #0\n\t"
++	"mov x3, #0\n\t"
++	"smc 0\n\t"
++	"mov %[ret], x2\n\t"
++	"nop"
++	: [ret] "=&r" (ret)
++	: [fun_id] "r" (NT_SCHED_T)
++	: "x0", "x1", "x2", "x3", "memory");
++
++	return ret;
++}
++
++static inline void nt_sched_t_wait_busy(void)
++{
++	uint64_t ret;
++
++	do {
++		udelay(1000);
++		ret = nt_sched_t_once();
++	} while (ret == 1);
++}
++
+ /*  ==================  NT FAST CALL ================   */
+ static inline void n_init_t_boot_stage1(
+ 	uint64_t p0,
+@@ -150,14 +186,19 @@
+ 	"ldr x2, [%[temp], #8]\n\t"
+ 	"ldr x3, [%[temp], #16]\n\t"
+ 	"smc 0\n\t"
++	"str x2, [%[temp], #0]\n\t"
+ 	"nop"
+ 	: :
+ 	[fun_id] "r" (N_INIT_T_BOOT_STAGE1), [temp] "r" (temp)
+ 	: "x0", "x1", "x2", "x3", "memory");
++
++	if (temp[0] == 1)
++		nt_sched_t_wait_busy();
+ }
+ 
+ static inline void n_switch_to_t_os_stage2(void)
+ {
++	uint64_t ret;
+ 	__asm__ volatile(
+ 	/* ".arch_extension sec\n" */
+ 	"mov x0, %[fun_id]\n\t"
+@@ -165,10 +206,14 @@
+ 	"mov x2, #0\n\t"
+ 	"mov x3, #0\n\t"
+ 	"smc 0\n\t"
++	"mov %[ret], x2\n\t"
+ 	"nop"
+-	: :
+-	[fun_id] "r" (N_SWITCH_TO_T_OS_STAGE2)
++	: [ret] "=&r" (ret)
++	: [fun_id] "r" (N_SWITCH_TO_T_OS_STAGE2)
+ 	: "x0", "x1", "x2", "x3",  "memory");
++
++	if (ret == 1)
++		nt_sched_t_wait_busy();
+ }
+ 
+ static inline void nt_dump_state(void)
+@@ -233,10 +278,14 @@
+ 	"ldr x2, [%[temp], #8]\n\t"
+ 	"ldr x3, [%[temp], #16]\n\t"
+ 	"smc 0\n\t"
++	"str x2, [%[temp], #0]\n\t"
+ 	"nop"
+ 	: :
+ 	[fun_id] "r" (N_INIT_T_FC_BUF), [temp] "r" (temp)
+ 	: "x0", "x1", "x2", "x3", "memory");
++
++	if (temp[0] == 1)
++		nt_sched_t_wait_busy();
+ }
+ static inline void n_invoke_t_fast_call(
+ 	uint64_t p0,
+@@ -255,26 +304,26 @@
+ 	"ldr x2, [%[temp], #8]\n\t"
+ 	"ldr x3, [%[temp], #16]\n\t"
+ 	"smc 0\n\t"
++	"str x2, [%[temp], #0]\n\t"
+ 	"nop"
+ 	: :
+ 	[fun_id] "r" (N_INVOKE_T_FAST_CALL), [temp] "r" (temp)
+ 	: "x0", "x1", "x2", "x3", "memory");
++
++	if (temp[0] == 1)
++		nt_sched_t_wait_busy();
+ }
+ 
+ /*  ==================  NT STANDARD CALL ================   */
+ static inline void nt_sched_t(void)
+ {
+-	__asm__ volatile(
+-	/* ".arch_extension sec\n" */
+-	"mov x0, %[fun_id]\n\t"
+-	"mov x1, #0\n\t"
+-	"mov x2, #0\n\t"
+-	"mov x3, #0\n\t"
+-	"smc 0\n\t"
+-	"nop"
+-	: :
+-	[fun_id] "r" (NT_SCHED_T)
+-	: "x0", "x1", "x2", "x3", "memory");
++	uint64_t ret;
++
++	do {
++		ret = nt_sched_t_once();
++		if (ret == 1)
++			udelay(1000);
++	} while (ret == 1);
+ }
+ 
+ static inline void n_invoke_t_sys_ctl(
+@@ -294,10 +343,14 @@
+ 	"ldr x2, [%[temp], #8]\n\t"
+ 	"ldr x3, [%[temp], #16]\n\t"
+ 	"smc 0\n\t"
++	"str x2, [%[temp], #0]\n\t"
+ 	"nop"
+ 	: :
+ 	[fun_id] "r" (N_INVOKE_T_SYS_CTL), [temp] "r" (temp)
+ 	: "x0", "x1", "x2", "x3", "memory");
++
++	if (temp[0] == 1)
++		nt_sched_t_wait_busy();
+ }
+ 
+ static inline void n_invoke_t_nq(
+@@ -317,10 +370,14 @@
+ 	"ldr x2, [%[temp], #8]\n\t"
+ 	"ldr x3, [%[temp], #16]\n\t"
+ 	"smc 0\n\t"
++	"str x2, [%[temp], #0]\n\t"
+ 	"nop"
+ 	: :
+ 	[fun_id] "r" (N_INVOKE_T_NQ), [temp] "r" (temp)
+ 	: "x0", "x1", "x2", "x3", "memory");
++
++	if (temp[0] == 1)
++		nt_sched_t_wait_busy();
+ }
+ 
+ static inline void n_invoke_t_drv(
+@@ -409,10 +466,14 @@
+ 	"ldr x2, [%[temp], #8]\n\t"
+ 	"ldr x3, [%[temp], #16]\n\t"
+ 	"smc 0\n\t"
++	"str x2, [%[temp], #0]\n\t"
+ 	"nop"
+ 	: :
+ 	[fun_id] "r" (N_INVOKE_T_LOAD_TEE), [temp] "r" (temp)
+ 	: "x0", "x1", "x2", "x3", "memory");
++
++	if (temp[0] == 1)
++		nt_sched_t_wait_busy();
+ }
+ 
+ static inline void n_ack_t_load_img(
