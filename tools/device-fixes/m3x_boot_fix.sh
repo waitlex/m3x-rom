@@ -17,7 +17,7 @@ restore() {
     [ -f "$src" ] || return 0
     s=$(hash "$src"); d=$(hash "$dst")
     if [ -n "$s" ] && [ "$s" != "$d" ]; then
-        cp -f "$src" "$dst.tmp" && chown 0:0 "$dst.tmp" && chmod "$mode" "$dst.tmp" && mv -f "$dst.tmp" "$dst" && log "restored $dst"
+        cp -f "$src" "$dst.tmp" && chown 0:0 "$dst.tmp" && chmod "$mode" "$dst.tmp" && mv -f "$dst.tmp" "$dst" && log "restored $dst" || log "restore FAILED $dst src=$s dst=$d"
     fi
 }
 
@@ -28,6 +28,19 @@ restore "$B/libm3ximcbhook.so" /system/lib/libm3ximcbhook.so 644
 restore "$B/init.rilproxy-mal.rc" /system/vendor/etc/init/init.rilproxy-mal.rc 644
 restore "$B/init.mal.rc" /system/vendor/etc/init/init.mal.rc 644
 restore "$B/init.volte.rc" /system/vendor/etc/init/init.volte.rc 644
+# Some /system writes are lost on reboot; bind-mount the persistent copies
+# before rild/volte start so the exact tested binaries are always loaded.
+chmod 644 "$B/libm3xrilshim.so" "$B/libvoltecompat32.so" "$B/libm3ximcbhook.so" 2>/dev/null
+chmod 755 "$B/volte_imcb" 2>/dev/null
+bind_restore() {
+    src="$1"; dst="$2"
+    [ -f "$src" ] && [ -e "$dst" ] || return 0
+    if mount -o bind "$src" "$dst"; then log "bind $dst ok"; else log "bind $dst FAILED"; fi
+}
+bind_restore "$B/libm3xrilshim.so" /system/vendor/lib64/libm3xrilshim.so
+bind_restore "$B/volte_imcb" /system/bin/volte_imcb
+bind_restore "$B/libvoltecompat32.so" /system/lib/libvoltecompat32.so
+bind_restore "$B/libm3ximcbhook.so" /system/lib/libm3ximcbhook.so
 # Android 10 IMS framework bridge prerequisites. Normal boot has eMMC write
 # protection on p29 (/system), so runtime rootfs writes disappear; expose the
 # persistent /data copies via bind mounts before system_server starts.
