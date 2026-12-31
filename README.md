@@ -2093,4 +2093,5 @@ Re-checked the "GPU pinned at 230 MHz" story on the live device after a fresh bo
 - **当前状态（15:21）**：`sim=LOADED net=LTE op=46011 rild=23637 ims=25328 25330 25331 25332`，WiFi `192.168.5.47/24` 默认网络（Score 60/VALIDATED），
   `Reg[0]=Registered`，收短信真机实测通过，10000 拨通/挂断回归通过；设备未重启（等待下次自然重启验证 boot_fix 新脚本）。
 - **仍待完成**：全部修复的 ROM 底层化（p118/v42/IMS/boot 脚本仍依赖 `/data` backup + bind/脚本，未随 ROM 整包编译）；下次重启后复测 WiFi 自动连接、
-  SIM/LTE/IMS 注册、收短信、拨号挂断；`m3x_boot_mobile.sh` keeper 目前只查 LTE/IMS 进程存在，不查 IMS 注册状态/短信可达性。
+  SIM/LTE/IMS 注册、收短信、拨号挂断。`m3x_boot_mobile.sh` keeper 已增强：除 LTE 与 IMS 四进程外，每 60s 读取 `vlog_stack_<pid>.log`
+  最后一条 `VoLTE REG: Reg[0] = ...`，连续 2 次非 `Registered` 就重跑 `m3x_ims_boot.sh`（脚本 md5 `75f1c4371b8e9814de506eede54f1e89`，已同步仓库；当前运行的 keeper pid 25126 仍是旧脚本，下次重启/重拉生效）。

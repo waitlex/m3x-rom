@@ -210,4 +210,4 @@
   随后 15:20:57 拨 10000、15:21:08 `req12 cid=1`→UA `VOLTE_MO_HANGUP_REQ`→SIP `BYE`→`state_change/0/1/NULL` 回归通过。
   修复两处重启风险：1) `m3x_boot_fix.sh` 删除旧 `m3x_wifi_fix.sh/m3x_wifictl.dex/init.m3x_wifi_fix.rc` restore 及启动逻辑，改为确保 native `m3x_wifid` 运行，
   并开头 `chmod 777 /data/local/tmp`（md5 `e2b8e62959a32007446f923102bbdf82`，仓库 `tools/device-fixes/` 已同步）；2) `m3x_cycle_mobile.sh` 在 rild 起来后增加 `sleep 10`
-  再注入 CFUN，避免抢 mtk-ril `AT+CPIN?` 导致 AT ch0 卡死（md5 `9ae4c9717b0a131fe06b9aefc4ec56c8`）。当前 LTE/IMS/WiFi 正常，未重启；ROM 底层化仍待办（见 README 末节）。
+  再注入 CFUN，避免抢 mtk-ril `AT+CPIN?` 导致 AT ch0 卡死（md5 `9ae4c9717b0a131fe06b9aefc4ec56c8`）。当前 LTE/IMS/WiFi 正常，未重启；`m3x_boot_mobile.sh` keeper 增加 IMS `Reg[0]` 连续 2 次非 Registered 自动重拉（md5 `75f1c437…`，下次重启生效）。ROM 底层化仍待办（见 README 末节）。
