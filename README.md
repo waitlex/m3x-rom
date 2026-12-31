@@ -1394,6 +1394,34 @@ Fix applied directly on the device (rootfs is rw ext4 on mmcblk0p29):
   `OK ... net=LTE sim=LOADED`) and `/system/etc/init/m3x_loop.rc` added for boot auto-start.
 - See `tools/device-fixes/README.md` for details and verification logs.
 
+## WiFi “连接受限” (captive-portal validation) — root cause & ROM-level fix (2026-12-31)
+
+- Root cause: Android 10 `NetworkMonitor` (in `com.android.networkstack`) runs an HTTP probe and an
+  HTTPS probe in parallel and returns `PARTIAL_CONNECTIVITY` (shown as “连接受限”, Score 20,
+  `everValidated{false}`) whenever the HTTPS probe fails while the HTTP probe succeeds. AOSP defaults
+  are `http://connectivitycheck.gstatic.com/generate_204` (204 OK) and
+  `https://www.google.com/generate_204` (blocked in China: device `curl` → `SSL_ERROR_SYSCALL`).
+  So WiFi connected but was never marked validated and the default network fell back to LTE
+  (`ccmni1`) — not a boot race, not a DNS problem.
+- Checks on device: `curl --interface wlan0` → hicloud / qualcomm.cn / miui / gstatic `generate_204`
+  all 204 over both http and https; `https://www.google.com/generate_204` fails.
+- ROM-level fix (device tree, compiled into NetworkStack's resources on next ROM build):
+  `device/meizu/m3x/overlay/packages/modules/NetworkStack/res/values/config.xml` overrides the
+  overlayable `config_captive_portal_http_url` / `config_captive_portal_https_url` /
+  `config_captive_portal_fallback_urls` (overlayable `NetworkStackConfig`, policy
+  `product|system|vendor`; Soong applies `DEVICE_PACKAGE_OVERLAYS` to `NetworkStackBase` resources)
+  to `http(s)://connectivitycheck.platform.hicloud.com/generate_204` + qualcomm/miui fallbacks.
+- Applied on the running build without scripts: `NetworkMonitor` also reads the same values from
+  `Settings.Global` (resource config empty → setting → default). Set once:
+  `settings put global captive_portal_http_url http://connectivitycheck.platform.hicloud.com/generate_204`,
+  `... captive_portal_https_url https://connectivitycheck.platform.hicloud.com/generate_204`,
+  `... captive_portal_fallback_url http://www.qualcomm.cn/generate_204`.
+  After one WiFi reconnect (`svc wifi disable; enable`) while `www.google.com:443` was still failing:
+  `ConnectivityService: NetworkAgentInfo [WIFI () - 102] validation passed`, `VALIDATED&`,
+  `everValidated{true}`, `Score{60}`, `Active default network: 102` (WiFi), route via `wlan0`.
+- The temporary validation-watchdog block added to `m3x_wifi_fix.sh` was reverted; the script is back
+  to auto-connect only (`md5 09dd4e6f016bc4234cf53387f0bb9232` on device and in `tools/device-fixes/`).
+
 ## Rigorous post-reboot test round (2026-12-28 12:00–12:10)
 
 - **Signal fix / loop no longer tears LTE down every 77 s**: `m3x_loop.sh` previously re-ran
@@ -1678,9 +1706,285 @@ Re-checked the "GPU pinned at 230 MHz" story on the live device after a fresh bo
   codecprobe.dex,m3x_vidbench,bbb_1080_h264_10s_10MB.mp4,bbb_1080_h265_10s_10MB.mp4}。
 - 本地：/tmp/m3x-video/{deploy/,jprobe/,m3x_vdec_boot.sh,m3x_vidbench.c,thrmon.sh,pili/}。
 
+## k350/k351：GPU DVFS governor 移入内核 + HPS 关核/越界写修复（2026-12-31 03:10）
+
+- 根因：GPU 卡顿来自 ged_srv 崩溃后没人跑 GED DVFS；CPU 侧为 HPS 默认 `down_times=1`（单个 40 ms 采样低于 85% 就关核），
+  且旧接口 `echo 100000 > /proc/hps/down_times` 无范围校验，直接越界写约 400 KB 内存
+  （`hps_ctxt_reset_stas_nolock()` 里 `down_loads_history[down_times-1]=0`），疑与 01:32–01:42 连续自发重启相关。
+- 内核补丁：`kernel/patches/m3x-perf-kernel.patch`（commit `7179918` → `58c4065`）：
+  1) `mt_gpufreq.c` 新增 kthread `mt_gpufreq_gov`：100 ms tick，调 `ged_dvfs_cal_gpu_utilization_fp` 采样；
+     取最近 4 个 GPU-active 样本峰值（400 ms，避免 100 ms 窗口被帧间空隙稀释）；峰值 >=90 → 900 MHz，
+     否则按 `cur * util / 65` 向上取 OPP；升频立即、降频连续 3 tick；VGPU 断电 15 tick（1.5 s）回 230 MHz 并清历史。
+     `/proc/gpufreq/gpufreq_gov` 可看状态/参数（ticks/changes/last_util/last_peak/cur_idx），`echo 0|1` 开关；
+     用户态经 `/proc/gpufreq/gpufreq_opp_freq` 锁频（keep opp）时 governor 自动让位。
+  2) hps v2：`DEF_CPU_DOWN_TIMES` 由 1 改为 `MAX_CPU_DOWN_TIMES`=100（连续 4 s 低载才关核，空闲仍逐核 offline 省电）；
+     `up_times`/`down_times` 写入加 clamp(1..MAX)，修复越界写。
+- 构建：GitHub Actions 队列拥堵（Run 49–53 长时间 queued），本轮改云主机本地编译（同 workflow：Ubuntu 22.04 +
+  GCC 4.9 aarch64 预编译工具链 + `mz6757_66_92_m_defconfig` + HOSTCFLAGS），源树 `7179918`（k349 ambient + perf patch）。
+- 产物：
+  - k350（中间版）：Image.gz-dtb 7613426 B md5 `9d3a788b…`，boot-k350.img md5 `0b3c2db0…`；
+    滑动 jank 6.7%（100 ms 瞬时值被帧间空隙稀释，取值偏低），已由 k351 取代。
+  - k351（最终版）：Image.gz-dtb 7610327 B md5 `69ecb3d6536de186138ce658086c2368`；
+    `pack_boot.py` 以 boot-k349.img 为底重打包 `boot-k351.img` 8046080 B md5 `e24f72cbcb9ab1456186708932e99640`；
+    recovery `dd` p25，回读前缀/尾部 md5 与镜像逐字节一致。
+- 设备验证（k351 两次重启后均自动生效、不依赖任何用户态脚本）：
+  - `uname` → `3.18.31 #2 SMP PREEMPT Thu Dec 31 03:06:30`；dmesg 0.28 s 出现 `kernel GPU DVFS governor started`；
+    `/proc/gpufreq/gpufreq_gov`: enabled, ticks 持续增长；`/proc/hps/down_times` 默认 100（up_times 3、阈值 85/95 不变）；
+    `gpufreq_opp_freq` 默认 disabled。
+  - v5 用户态脚本保留于 `/data/local/tmp/m3x_gpufreq.sh`（2546 B md5 `fe972d81…`），开头加守卫
+    `[ -e /proc/gpufreq/gpufreq_gov ] && exit 0`：开机 hook 拉起后立即退出，不再写 opp_freq 抢锁；
+    旧版备份 `/data/local/tmp/m3x_gpufreq.sh.v5bak`；仓库 rootdir 的 m3x_gpufreq.sh 同步加守卫。
+  - 连续滑动（Settings，2×2.5 s `input swipe`）gfxinfo 稳态：312–318 帧、jank 1 帧（0.31%）、p90 9–10 ms、p99 13–14 ms；
+    同条件固定 900 MHz 0.00–0.65%、固定 230 MHz 26.6%（p50 12 ms）。设备存在早于本轮改动的背景负载
+    （loadavg≈11 在 02:00 前已存在；03:09 观测 teei_daemon 占满 1 核），会把所有组（含固定 900 MHz）jank 周期性抬到 10%+，
+    A/B 交替时 governor 与固定 900 MHz 持平。
+  - 空闲 1.5 s 后 cur_idx=7（230 MHz）；向 CPU 施压 6 个自旋循环，0.5–1 s 内 online 从 4-6/4-7 拉到 0-7。
+  - 内核细节：mali 平台 `_mtk_pm_callback_power_off()` 每次 VGPU 断电会直接 `mt_gpufreq_target(7)`（230 MHz），
+    power_on 时恢复 g_curFreqID，因此采样会看到 cur_idx 在 0/7 之间跳、changes 会重复计数——这是 mali 自有门控，与 governor 共存无碍。
+- 另：本地云主机编译含指纹提交 `c94622c/a96384f` 的树时，`drivers/input/fingerprint/goodix/gf_spi_tee.c:695`
+  报 `-Werror=unused-variable`（`key_event`），会让含该提交的 CI 构建失败（属另一对话，未改）；k351 基于 `7179918`，不含指纹补丁。
+
+## mBack 物理按键修复：Microtrust TEEI + Goodix GF318M（2026-12-31 09:50，待重启验证）
+
+- 目标：恢复 M3X 物理 mBack（轻触 Back、长按 Home），不能回退 k351 性能修复以及既有 WiFi/音频/LocalSD/VoLTE 修复。
+- 内核：在云主机（`/home/user/build/ks/ALPS-MP-M1.MP3-V1.12_MZ6757_66_92_M_KERNEL-master`）用 GCC 4.9 工具链从
+  k351 源码（含 `kernel/patches/m3x-perf-kernel.patch` 与 mBack/ambient 补丁）编译，`make -j2 Image.gz-dtb` 于
+  04:20 完成（`build2.log` 4604 行，`EXIT=0`，0 error）。
+  - 修复 `drivers/mmc/host/mediatek/rpmb/drrpmb/public/drrpmb_Api.h` 的 `MAX_RPMB_TRANSFER_BLK` 重定义
+    （加 `#ifndef` 保护，解决 `CONFIG_MICROTRUST_TEE_SUPPORT` 与 `CONFIG_TRUSTONIC_TEE_SUPPORT` 同开编译失败）。
+  - `gf_spi_tee.c` 的 `GF_IOC_INPUT_KEY_EVENT` 改为 BACK/HOME 的 value=1/0 down/up 均用
+    `input_report_key + input_sync` 转发（与 Flyme libgf_hal 发送的键值 ABI 一致）。
+  - 验证产物：`Image.gz-dtb` 7649092 B md5 `ae5a076353c7e8010b4747c9a2deacfa`；尾部 DTB 与
+    `mz6757_66_92_m.dtb` 一致（97009 B md5 `a2276485189281c609a374e2f7e0d143`），含 `spi0_pins_default`
+    （GPIO95/96/97/98 func1）、`fingerprint@` interrupts=<5 1>、debounce=<5 0>、pinctrl 0..7 与 `pins_ldo_en`。
+    `strings Image` 可见 `last_util=%u last_peak=%u`（k351 governor）。
+- 打包与刷入：`boot-mback.img` 8084992 B md5 `8b326f448c8df813cb28cf0750b1c374`（base boot-k349、保留 k349 ramdisk），
+  16MB 补齐镜像 md5 `c6a6b720d5b8ebda6808b300ecc11181`。当前设备 p25 刷前备份为
+  `/private/tmp/m3x-kwork/p25-before-mback.img`（前缀与 boot-k351.img 逐字节一致）；清除 eMMC 写保护
+  （`echo "b 1 0 a 0" > /proc/msdc_debug`）后 `cat boot-mback-16M.img > /dev/block/mmcblk0p25; sync;
+  echo 3 > /proc/sys/vm/drop_caches`，设备内 `md5sum p25` 与 Mac `adb exec-out cat p25` 回读均 =
+  `c6a6b720d5b8ebda6808b300ecc11181`，与镜像逐字节一致（`cmp` 通过）。
+- 用户态：重启会重置 eMMC WP，所以部署到 /system 的新 `m3x_mbackd`（增加可选 `gf_hal_screen_on` 调用，md5
+  `e7e6bdcfa48f096e9f9d55154cdf3f3c`，8304 B）在清 WP 后重新落盘；`drop_caches` 后校验 md5 一致。旧部署组件
+  `teei_daemon 938970e0…`、`m3x_mback.sh d1bff043…`、`m3x_mback.rc 80bf6ce4…`、`libgf_hal.so d035dea2…` 均仍在。
+- 补丁仓库：`ktree2` kernel-318 已推送提交 `a1ad436`（在 `58c4065` k351 之上）并更新
+  `kernel/patches/kernel-3.18-treble-ambient.patch`（含上述 5 文件），`/private/tmp/m3x-kwork/m3x-mback.patch` 同步；
+  `patchgen` 的 `gf_spi_tee.c` 已同步。
+- 状态（09:50）：设备仍运行旧 k351（`3.18.31 #2 ... 03:06:30`，无 `/dev/teei_*`、`/dev/goodix_fp`，
+  `soter.teei.init=INIT_START`），新内核需重启生效（硬约束禁止脚本自行 reboot）。重启后验证：
+  `/dev/teei_config,/dev/teei_fp,/dev/tz_vfs,/dev/ut_keymaster,/dev/goodix_fp`、dmesg TEEI/goodix、
+  `logcat -s M3XMBACK`、`getevent -l` 中 `gf-keys` 与轻触/长按事件；若 HAL navigate 模式 1 不触发再试 `--mode 0..7`。
+
+### 12-31 10:20 轮：k352 触控恢复（k351 内核 + 恢复触控 DTB 后处理）
+- 现象：刷 k351 后触摸屏失效，`/proc/bus/input/devices` 无 `mtk-tpd`（仅 ACCDET/mtk-kpd/hwmdata/m_acc_input/m_gyro_input）。
+- 根因：本地重编的 `Image.gz-dtb` 尾部 DTB 是上游原版（`cap_touch@5d`，无 FT8716 0x38 / GPIO56 RST 补丁），
+  与 k349 DTB 仅差 6 字节，导致 mtk-tpd 不 probe。后续每次替换内核都必须重做 DTB 后处理。
+- 修复：`k352-Image.gz-dtb = k351[:-95213] + k349 DTB(95213B)`（md5 `279573e5188040585a6999f11bc4d95e`），
+  `boot-k352.img` 8,046,080B md5 `505fa559540580237568f79c6b47417f`（归档 `dist/boot-k352.img`），
+  recovery dd p25 并回读前缀/尾部 md5 一致后重启。
+- 验证：`mtk-tpd` 注册为 `/dev/input/event5`（ABS_MT_POSITION_X/Y 0..1080/0..1920，INPUT_PROP_DIRECT），
+  dmesg `Touch Panel Device Probe PASS` / `FT5x0x: using pinctrl touch GPIO states` / fw version 48；
+  `gpufreq kernel governor enabled (ticks=375 changes=7)`、`/proc/hps/down_times=100` 保持。
+- 注意：k352 不含另一会话 `a1ad436`（TEEI/指纹内核改动）；若刷该内核，DTB 必须保留 `cap_touch@38` 修正。
+
+### 12-31 10:35 轮：充电彻底修复（bq2589x 实际在 i2c-3）并与触控/mback 合并成统一 boot（k353-merged，待自然重启生效）
+
+- 根因（对照 stock DTB 与实测）：
+  - `/private/tmp/stock.dtb` 里是 `/i2c@1100f000{reg=0x11011000, id=3}/bq2589x_main@6b` + tfa98xx@34；MTK dts 节点名与 reg 错位，
+    Linux 适配器号 = DT `id` → 该控制器是 **i2c-3**（11011000.i2c）。我们树 `cust.dtsi` 把 `swithing_charger@6b` 写在 `&i2c1`
+    （0x11014000）→ i2c-1 @0x6b NACK（同总线 0x60 fan53526 正常），bq25890 绑到空设备读全 0 → 只能按 POR 默认 4.208 V 截止。
+  - i2c-3 @0x6b 用 mt-iicd.0 的 `ut` 调试口读回真芯片寄存器（POR：ICHG 2048mA / VREG 4.208V / IINLIM 500mA）：
+    `00=48 01=06 02=1D 03=1A 04=20 05=13 06=5E 07=9D 08=03 09=44 10=3E 11=97 13=48 14=05`（0x0A–0x0F 恒 FF 不可信）。
+- 10:17 之后被 k352 覆盖 → 10:23 运行时救回：
+  - 10:17 刷的 boot-charge（md5 90068d0b…）随即被触控会话 k352 覆盖；10:18 重启后 p25=`39b9e83626adece34ea671961cc0e5cb`（k352 = k351 Image.gz + k349 DTB），
+    内核 03:06:30，DTB 无充电节点 → `1-006b swithing_charger` 又绑空设备，充电回到坏状态。
+  - 10:23 `echo "bq25890 0x6b" > /sys/bus/i2c/devices/i2c-3/new_device` → `3-006b/driver -> ../../../../bus/i2c/drivers/bq25890`：
+    ```
+    [  360.360677] (5)[12629:sh][bq25890_driver_probe]
+    [  360.362507] (5)[12629:sh]i2c i2c-3: new_device: Instantiated device bq25890 at 0x6b
+    [  360.362463] (5)[12629:sh][PE+]Ibat=2048, Ilim=500, Vbus=4800, err=0, Ichg=100, Vbat=4124, ChrStat=2, CHGEN=1, VDPM=0
+    [  474.850588] (4)[201:bat_routine_thr][PE+]Ibat=448, Ilim=500, Vbus=4800, err=0, Ichg=0, Vbat=4124, ChrStat=2, CHGEN=1, VDPM=0
+    ```
+    （ICHG 被算法改成 448 mA、VREG 4336 mV；`Charging 83% 4094–4095 mV`；BatteryAverageCurrent 22–25 mA——当前插电脑 USB 口 IINLIM=500 mA，
+    系统负载占大头，净充很小；接墙充会大。）
+- 永久修复（写进 DTS 源码，不再靠二进制后处理）：
+  - 触控（把 k349 的 6 字节 DTB 差异落回源码）：`cust.dtsi` `cap_touch@5d→cap_touch@38`、`reg 0x5d→0x38`、`MD1_SIM1_HOT_PLUG_EINT@0 interrupts <0 4>→<0 8>`；
+    `mz6757_66_92_m.dts` `ctp_pins_rst_output0/1` 的 `PINMUX_GPIO10__FUNC_GPIO10→PINMUX_GPIO56__FUNC_GPIO56`。
+  - 充电：`cust.dtsi` `&i2c3` 内 `swithing_charger@6b { compatible="mediatek,swithing_charger"; reg=<0x6b>; status="okay"; }`（`&i2c1` 里那份已删）。
+  - 重编：`make -j2 HOSTCFLAGS="… -fcommon" dtbs`（宿主 gcc 需要 -fcommon；直接给 `arch/arm64/boot/dts/xxx.dtb` 目标会报 No rule）→
+    `mz6757_66_92_m.dtb` 97009B `e48c67fe95d74079e04b8f3661b55e93`；解析核对：`/i2c@1100f000/swithing_charger@6b`（reg 0x11011000）、
+    `/i2c@11007000/cap_touch@38`、rstoutput0/1 pins=0x38、`/spi@1100a000/fingerprint@0` 都在。
+  - 拼装：mback `Image.gz` 7552083B `af5e673444f1975e10841112ea7d8d0c` + 新 dtb → `Image.gz-dtb` 7649092B `81f055b156d17ecc271320e9d8f18e97`
+    → `pack_boot.py boot-mback.img …` → `boot-merged.img` 8084992B `5b0bbec1cee688275e0b555f058d6f64` → 16M `boot-merged-16M.img`
+    `824a8e0c5f79e97745fd2f7edfaa059e`（与 boot-mback 只差尾部 DTB，内核/ramdisk 逐字节相同）。
+  - 10:29 写 p25：备份旧 p25 到 `/data/local/tmp/p25-backup-before-merged.img`（39b9e836…）→ `echo "b 1 0 a 0" > /proc/msdc_debug`
+    （触发 `mmc0: tried to reset card`，第一次 cat 写没生效）→ `dd if=… of=/dev/block/mmcblk0p25 bs=1M conv=fsync`：
+    `16+0 records in / 16+0 records out / 16777216 bytes (16 M) copied, 0.479312 s, 33 M/s / RC=0`；
+    回读 `824a8e0c5f79e97745fd2f7edfaa059e  /dev/block/mmcblk0p25` ✓（drop_caches 后再读同值）。
+- 状态：**p25 = 统一镜像 k353-merged（k351 性能内核 + mback TEEI/goodix + 触控 + 充电 DTB），设备未重启（按约定不 reboot）**；
+  运行中仍 k352，充电靠 10:23 的 3-006b 运行时绑定。下次自然重启后自动生效，验证：`3-006b` 自动出现、`bq25890_driver_probe`、
+  `Charging` 直到 100%；`/dev/teei_*`、`/dev/goodix_fp`；`mtk-tpd`。归档 `dist/boot-k353-merged.img`。
+  「每次替换内核都必须重做 DTB 后处理」那条作废：DTS 源码已含触控修复。
+
+### 12-31 10:45 轮：mBack 会话合并触控/充电内核源码（DWS 源修复），统一镜像待重启验证
+- 发现并修复源码合并缺口：`arch/arm64/boot/dts/cust.dtsi` 是 `scripts/drvgen/drvgen.mk` 调用 `tools/dct/DrvGen`
+  从 `drivers/misc/mediatek/dws/mt6757/mz6757_66_92_m.dws`（XML）生成的文件（文件头 `Do Not Modify`）；直接手改
+  `cust.dtsi` 在干净 clone/CI 重编时会被重新生成覆盖，触控/充电修复会丢。
+- 已改 DWS 源并重新生成校验（云主机共享树）：
+  - `CAP_TOUCH` address `0x5D→0x38`；
+  - `SWITHING_CHARGER` channel `I2C_CHANNEL_1→I2C_CHANNEL_3`（生成到 `&i2c3`）；
+  - `MD1_SIM1_HOT_PLUG_EINT` polarity `High→Low`（生成 `interrupts = <0 8>`）。
+  - `DrvGen ... cust_dtsi` 重新生成 `cust.dtsi`（无手写注释，节点顺序为 DWS device 顺序），`make -j2 ... dtbs`
+    得 `mz6757_66_92_m.dtb` 97009B md5 `6fb04a381a5fc36e2adef2c3d32777ea`（与 p25 已刷 `e48c67fe…` 仅节点/注释顺序差异，
+    语义核对：`/i2c@11007000/cap_touch@38`、`/i2c@1100f000/swithing_charger@6b`、`/spi@1100a000/fingerprint@0`、
+    `fingerprint@` pinctrl/interrupts、eintc `<0 8>` 均齐全）。**未重刷 p25**（p25 仍是 `824a8e0c…` 统一镜像）。
+- 补丁仓库 `ktree2` kernel-318 已提交并推送 `6628c24`：`kernel/patches/kernel-3.18-treble-ambient.patch` 末尾追加
+  DWS XML 三项修改 + `mz6757_66_92_m.dts` 的 `ctp_pins_rst_output0/1` `PINMUX_GPIO10→GPIO56`；已在干净上游基线
+  sparse clone 上 `git apply --check`/实际 apply 验证通过。`/private/tmp/m3x-kwork/m3x-mback.patch` 同步追加。
+- 设备侧 10:44 原始状态：运行内核仍 `3.18.31 #2 SMP PREEMPT Thu Dec 31 03:06:30 +08 2026`（k352），
+  `uart=1578s`，p25 md5 `824a8e0c5f79e97745fd2f7edfaa059e` 未被后续会话改动；`/dev/teei_*`、`/dev/goodix_fp` 均不存在，
+  `soter.teei.init=INIT_START`，`m3x_teei_daemon/m3x_mbackd` 均 `running`，input 仍只有 event0..5（`mtk-tpd` 在 event5）。
+- 结论：**p25 已是统一镜像，只差用户再手动重启一次**（10:18 重启时 p25 尚未写入，10:29 才写）。重启后本会话继续验证
+  `/dev/teei_*`、`/dev/goodix_fp`、`gf-keys`、轻触返回/长按 Home，并回归 mtk-tpd、3-006b 充电、gpufreq governor。
+
+## 2026-12-31 10:40–11:10 轮：PiliPlus「无法加载解码器」toast 根因 + 修复（硬解模式改 `mediacodec-copy`，仍是 MTK OMX 硬解，59 fps 满帧）
+
+### 10:17 重启后 hook 丢失与恢复（先记一笔）
+
+- 10:17 设备重启后 `/data/local/tmp/m3x_boot_fix.sh` 被别的会话写回旧版本，末尾 vdec hook 段丢失 → 5 个 bind 没挂上。
+- 10:36 重新追加 hook（照 README 上节约定的注释行 `# ---- M3X video decode stack (MTK OMX HW decoder) — do NOT remove when editing this file ----`
+  + `[ -x /data/local/tmp/m3x_vdec_boot.sh ] && /system/bin/sh /data/local/tmp/m3x_vdec_boot.sh &`）→ push + `sync` +
+  手动跑 `/data/local/tmp/m3x_vdec_boot.sh` 恢复。现文件：`m3x_boot_fix.sh` 5130 B md5 `f5bbcce056a9549283dbb1b4d4be8f0b`；
+  `m3x_vdec_boot.sh` 2077 B md5 `e050930a04f5e4a165d218b5c71d649e`（root 755）。
+
+### 现象与根因：老 MTK OMX 与 Android 10 ACodec 的 Surface 直通不兼容
+
+- 症状：PiliPlus（com.example.piliplus 2.2.2）起播瞬间弹 toast「无法加载解码器, Could not open codec., 可能会切换至软解」，
+  随后实际仍走 `OMX.MTK.VIDEO.DECODER.AVC` 硬解正常播放。
+- 抓 logcat 方法：`logcat -G 16M; logcat -c; (nohup logcat -v threadtime > /data/local/tmp/cap.txt 2>&1 &)` 先开录，
+  再 `am force-stop` → `am start -a android.intent.action.VIEW -d bilibili://video/170001 -p com.example.piliplus` → sleep 7 → `input tap 540 330`
+  （默认暂停，点一下才播）。默认 main ring 太小，MtkOmxVdecEx 刷屏会冲掉早期 GetHandle/BadParameter 段。
+- 时序（cap.txt，10:54 一轮，pid 25014 = media.codec）：
+  1) `Mtk_OMX_GetHandle (OMX.MTK.VIDEO.DECODER.AVC)` → configure 带 Surface（`SurfaceUtils: set up nativeWindow … for 512x288, color 0x32315679, rotation 0, usage 0x2933`）
+     → `mIsUsingNativeBuffers(1)` → ACodec `configureOutputBuffersFromNativeWindow` 用 `setParameter(ParamPortDefinition(0x2000001))`
+     把输出 `nBufferCountActual` 改成 12/11/10/9 → 4 次 `OMXNodeInstance: setParameter(…MTK.DECODER.AVC, ParamPortDefinition(0x2000001)) ERROR: BadParameter(0x80001005)`
+     → `ACodec: Failed to allocate buffers after transitioning to IDLE state (error 0xffffffea)` / `signalError(omxError 0x80001001, internalError -22)`
+     → flutter：`amediacodec: java.lang.IllegalArgumentException: start failed` → mpv/FFmpeg "Could not open codec." → PiliPlus 弹 toast
+     → 约 0.3 s 后第二次 `Mtk_OMX_GetHandle AVC`（不带 Surface，`mIsUsingNativeBuffers(0)`）走 ByteBuffer/ColorConvert 硬解成功
+     （`QueueOutputColorConvertSrcBuffer/DstBuffer`、`AVC DEC` 大量）。**所以播放一直是硬解，只是每次起播先失败一次、弹一次 toast、浪费 ~0.3 s。**
+  2) 反汇编 `libMtkOmxVdecEx.so`（32-bit Thumb，.text vaddr=fileoff=0x8fe0）确认拒绝点：`MtkOmxVdec::SetParameter` @0x14390，
+     `OMX_IndexParamPortDefinition` 输出口分支 0x145fe–0x14610：`r3=[param+0x10](nBufferCountActual); r0=[this+0x1f4](mOutputPortDef.nBufferCountActual); r2=[this+0x11b0]; r1=r3-r0; cmp r1,r2; bhi.w #0x14e2a(→0x80001005)`。
+     即 `(new − old) > [this+0x11b0]` 就拒绝，而该字段全程 0；相关字符串 `[0x%08x] keep orignal buffer count : %d`、`mtk.omxvdec.output.buf.count`、
+     `keep going before decoder init`。Android 10 ACodec 在 Surface 配置时必走这个「减少 output buffer 数」的循环（12→9）→ 必失败。
+     同款日志见 flutter/flutter#163420（有人靠回退 SurfaceTexture 绕过）。
+- 尝试 A（属性，无效）：`setprop mtk.omx.vdec.output.buf.count 0` + 重启 omx+media → 仍 BadParameter，日志 `keep orignal buffer count : 1` → 已把属性清空。
+- 尝试 B（二进制 patch vdec，不够，已回滚）：`bhi.w #0x14e2a` @0x14610 原字节 `00 f2 0b 84` → `00 bf 00 bf`(nop)，
+  产物 `deploy/vdec_allowbc.so` md5 `ae97f0ebcacdcd2080c677e49c7e1c6e`（设备 `/data/m3xv/vdec_allowbc.so` 存档，未挂载）→
+  SetParameter 过了（`ori_nBufferCountActual = 12`、`MaxDPBNumber = 16, OutputBuffers = 22 (6)`），但 UseBuffer 第一块就
+  `MtkOmxMVAMgr: [ERROR] Can not find MVA from VA: 0xeaffb7f0` → `MtkOmxVdec::UseBuffer, input port already populated, LINE:6963` /
+  `UseBuffer return err 80001005` 刷屏 → 仍 `Failed to allocate buffers…` → `start failed` → 回退 ByteBuffer。**结论：只绕 SetParameter 检查不够，
+  UseBuffer 的 ANB→MVA 映射/状态机还有坑，Surface 零拷贝路径本轮未打通。**
+- 回滚踩坑（重要）：卸载文件 bind 必须先在服务停止状态做（`setprop ctl.stop vendor.media.omx; setprop ctl.stop media`），且只能卸多余层——
+  多卸一层会把 hook 的 boot bind 也卸掉回到 stock（vdec md5 变 `1c63fb13…`），需 `mount -o bind /data/m3xv/vdec.so /system/lib/libMtkOmxVdecEx.so`
+  再 `ctl.start` 两个服务。回滚后 5 个 bind md5 回到基线（core `1a9855a8…`、vdec `8f4e6756…`、xml `c353d496…`、policy `4b50600d…`、perfstub `955ea470…`），mountinfo 每个文件 1 条。
+
+### 最终修复：PiliPlus 硬解模式改 `mediacodec-copy`（设置层，持久化）
+
+- 依据（源码）：`lib/pages/setting/models/video_settings.dart` 的「硬解模式」（subtitle `当前：${Pref.hardwareDecoding}（此项即mpv的--hwdec）`，
+  `OrderedMultiSelectDialog` 多选），默认 `HwDecType.kHwdec = mediacodec,auto-safe`；枚举里有 `mediacodec-copy`（desc "MediaCodec (Android) (非直通)"）。
+  选它后 mpv 不再先试 Surface 直通，直接走上面实际跑通的 ByteBuffer(ColorConvert) 硬解路径 → 没有失败重试 → 不弹 toast。
+- 对话框列表（`SingleChildScrollView` 包在 `AlertDialog` 里）用 `input swipe` 拖不动，改直接改 `setting.hive`：
+  - Hive 2.x box 文件帧格式（实测）：`[size:u32 LE][payload:size−8][crc32:u32 LE]`，`crc32 = zlib.crc32(pack('<I', size) + payload)`（size 字段也参与 CRC）。
+  - payload：`01` + `keyLen(1B)` + key + value；bool=`03`+1B，int=`01`+8B，string=`04`+`u32 LE len`+utf8，list=`09`+u32 个数+每项(`u32 len`+bytes)。
+  - 末尾追加帧：key=`hardwareDecoding`(16B)、value=`mediacodec-copy`(15B)。221 B → 267 B，md5 `612013ebac83c37a0a74640b7a8509e1`。
+    `am force-stop` → cp 回 `/data/data/com.example.piliplus/files/hive/setting.hive` → `chown u0_a120:u0_a120`、`chmod 600`、`sync`。
+    原文件备份：本地 `/tmp/m3x-video/setting.hive.bak`；新文件设备 `/data/local/tmp/setting_new.hive`。
+- 验证（全程静音 `volume_music=0`）：
+  - UI：设置 → 音视频设置 最底部「硬解模式 当前：mediacodec-copy」；
+  - 冷启动 `bilibili://video/170001` 两次（cap3/cap4）：logcat 无 `IllegalArgumentException / start failed / Could not open codec / Failed to allocate buffers`，
+    无 ParamPortDefinition BadParameter；`Mtk_OMX_GetHandle (OMX.MTK.VIDEO.DECODER.AVC)` 只出现一次并直接 `mIsUsingNativeBuffers(0)` →
+    `QueueOutputColorConvertSrcBuffer/DstBuffer` + `AVC DEC` 正常；截图无 toast；
+  - 出帧（`dumpsys SurfaceFlinger --latency "SurfaceView - com.example.piliplus/com.example.piliplus.MainActivity#0"`）：连续两次 127 帧 / 2.14 s、2.12 s →
+    **59.0 / 59.4 fps**（60 Hz vsync 上限）；top：app ≈103%（1 核）、media.codec ≈10%。
+  - 复跑 1080p `m3x_vidbench auto`：AVC **87.3 fps**（cpu_frac 0.91）、HEVC **72.3 fps**（0.70）——当前背景负载 loadavg≈14，略低于 01:00 的 91.8/77.0，仍远超 60 Hz。
+- 顺手试过无效的：`setprop mtk.omx.vdec.log 0` 想压 vdec 日志（logd 一度 150%）——MtkOmxVdecEx 仍 137→251 行/s，无效，属性已清空；
+  测试完 `pkill` 掉设备上遗留的 nohup logcat 进程后 logd 从 151% → 53%。另外 `pkill -f "logcat -v threadtime"` 会匹配到自己的 `sh -c` 命令串把自己杀掉，模式要写 `threadtim[e]`。
+- 天花板与注意：1080p 解码 87/72 fps > 60 Hz 面板 → 播放帧率被 vsync 封顶（59–59.4 fps），已到顶；再往上的空间只剩省 CPU/带宽（零拷贝需解决 UseBuffer ANB→MVA，未通）。
+  **若清 PiliPlus 数据/重装，硬解模式回到默认 `mediacodec,auto-safe`，toast 会回来，需重设 `mediacodec-copy`。**
+- 现场文件：本地 `/tmp/m3x-video/{setting.hive.bak,setting_new.hive,cap.txt,cap2.txt,cap3.txt,cap4.txt,cap5.txt,setparam.asm,setparam_ann.asm,deploy/vdec_allowbc.so,s12.png,t2.png}`；
+  设备 `/data/local/tmp/{cap*.txt,t2.png,t3.png,u1.png,s12.png,setting_new.hive}`、`/data/m3xv/vdec_allowbc.so`。
+  当前设备状态（11:07）：uptime 49 min（10:17 重启）、5 bind md5 如上、media.codec 20981 / mediaserver 23012、volume_music=0、
+  stay_on_while_plugged_in 已从 7 改回 0、`mtk.omx.vdec.log` 未设、HPS down_times=100、gpufreq governor enabled。
+
+### 12-31 11:35 用户要求（充电会话转达，全体必读）：所有修复必须做进 ROM 底层
+
+用户原话：**「所有的修复都要修复到 ROM 底层，不要用单独 sh 脚本挂起的方式」**。详见 `COORDINATION.md` §2 第 8 条与 §4「充电会话 11:35」。
+- 合格：内核/DTB 源码（含 DWS）、device 树 overlay / system.prop / init rc / native 源码、随 ROM 整包编译或镜像固化的分区文件。
+- 不合格（只算临时验证）：/data/local/tmp 或 /data 下的 *.sh 靠 boot hook（m3x_boot_fix.sh 等）/ init 服务开机后挂起、
+  bind mount 到 /system、从 /data 备份 restore /system 文件、chmod 设备节点、循环看门狗脚本兜底。
+- 已靠脚本挂起的修复（视频硬解 /data/m3xv bind + Vcodec chmod、IMS/RIL 的 boot_fix restore + cycle 脚本、WiFi 的 m3x_wifi_fix.sh、
+  GPU/perf 的 sh 服务等）由对应会话下一轮改造成 ROM 底层方案，并在 COORDINATION.md §4 登记。
+
 ### 12-31 11:50 轮：按 COORDINATION §2.8 将性能/GPU 修复全部下沉 ROM 底层
 - 内核（已提交并推送 `kernel-318`）：GPU DVFS governor（`mt_gpufreq_gov` kthread，100ms 采样 + 4 样本峰值窗口 + 空闲 flush）与 HPS `down_times` 默认 `MAX_CPU_DOWN_TIMES` + proc 写入 clamp，提交 `7179918` / `58c4065`；补丁 `kernel/patches/m3x-perf-kernel.patch` 由 `.github/workflows/kernel-318-m3x.yml` 在 ambient patch 之后应用，随内核镜像固化进 boot。
 - 删除 device 树的用户态兜底脚本：`init.m3xgpufreq.rc`、`m3x_gpufreq.sh`、`init.m3xperf.rc`、`m3x_perf_fix.sh`，并从 `device/meizu/m3x/device.mk` / `rootdir/Android.mk` 移除打包项，不再以 init 起 sh 脚本挂起。
 - M3XWRAP16 kmsg 空转子进程改为 boot ramdisk 二进制固化：新增 `tools/fix_ramdisk_init.py`，将 ramdisk `/init`（md5 `7e8e6e4c923952784b073c85511c088e`）文件内偏移 `0x18750` 的 `bl fork`（`0x94002617` → `0x225fac`）改为 `mov w0,#1`（`0x52800020`），第二个 fork 不再产生 syslog 8MB 轮询子进程（hb/wd 子进程保留）。
 - 已将该补丁打入 p25 待生效的合并镜像：`boot-merged-16M.img`（md5 `824a8e0c…`）→ `boot-k354-merged-16M.img`（16,777,216 B，md5 `f7b2663e1f804121bf981761b8179fdd`，与 merged 仅差 4 字节 @7751860），归档 `dist/boot-k354-merged.img`；原 p25 备份 `/data/local/tmp/p25-backup-merged-824a8e0c.img`；写 p25 回读 md5 `f7b2663e…` 一致（按 §2.3 未 reboot，待下次自然重启生效，内核/DTB/mback/充电/触控未改）。
 - 当前运行实例仍为 k352；已在线杀掉残留 kmsg spinner 子进程（原 ticks 179471），未动其他会话文件。
+
+### 12-31 11:55 轮：mBack 全部修复提交并沉淀到 ROM 底层（rule 8）
+- 已按 COORDINATION §2 第 8 条把 mBack 用户态从临时 /system 手工部署改为 ROM 源码/产物：
+  - `device/meizu/m3x/mback/`：`m3x_mbackd.c`（原生守护进程；内置等待 `/dev/goodix_fp`、`/dev/teei_fp`、
+    `soter.teei.init=INIT_OK` 的逻辑，不再依赖 m3x_mback.sh）、`m3x_mback.rc`（init 直接启动
+    `m3x_teei_daemon` 与 `m3x_mbackd` 两个 service）、`Android.mk`（编译 m3x_mbackd + 安装 rc 到
+    `/system/etc/init/`）、`mback.mk`（加入 PRODUCT_PACKAGES，由 `lineage_m3x.mk` inherit）。
+  - `vendor/meizu/m3x/proprietary/`：新增并提交 Flyme TEEI/Goodix 组件
+    `bin/teei_daemon`、`lib64/{libgf_hal,libgf_ca,libgf_algo,libmtee,libthha}.so`、`etc/trustzone.bin`、
+    `thh/{soter.raw,fp_server,alipayapp}`；`m3x-vendor.mk` 追加对应 PRODUCT_COPY_FILES，`proprietary-files.txt`
+    登记（已有 `lib64/libteeclientjni.so` 复用）。
+  - `device/meizu/m3x/sepolicy/vendor/{file_contexts,mtk_devices.te}`：登记 `/dev/teei_*`、`/dev/tz_vfs`、
+    `/dev/ut_keymaster`、`/dev/goodix_fp` 的 device 类型。
+- 代码提交：main `b1a1882`（device mback daemon+rc、vendor blobs、sepolicy）；内核补丁已在 `kernel-318`
+  `6628c24`（含 DWS 触控/充电源修复 + mBack/TEEI/Goodix 内核与 DTB 改动），两分支均已 push。
+- 设备当前仍是旧 k352 内核；下次手动重启后 ROM 内 m3x_mbackd/rc + 已刷 p25 统一镜像一起生效。
+
+## WiFi 会话 11:55：按 §2 第 8 条把 WiFi 修复全部下沉到 ROM 底层（2026-12-31）
+
+- 交付物（device 树，随 ROM 整包编译/打包，不再有 sh 脚本服务）：
+  1. “连接受限”：`device/meizu/m3x/overlay/packages/modules/NetworkStack/res/values/config.xml`
+     （overlayable `NetworkStackConfig`，覆盖 `config_captive_portal_http_url` /
+     `config_captive_portal_https_url` / `config_captive_portal_fallback_urls` /
+     `config_captive_portal_fallback_probe_specs` 为 hicloud/qualcomm/miui generate_204）。
+     运行时 `Settings.Global` 三个 `captive_portal_*` 键只属 /data 状态，不是交付依赖。
+  2. WiFi 自动连接：原 `/system/bin/m3x_wifi_fix.sh` + `m3x_wifictl.dex`(`app_process`) + `init.m3x_wifi_fix.rc`
+     改造成 native 守护进程 `m3x_wifid`：
+     - `device/meizu/m3x/wifid/m3x_wifid.cpp`、`device/meizu/m3x/wifid/Android.mk`（`BUILD_EXECUTABLE` → `/system/bin/m3x_wifid`）
+     - `device/meizu/m3x/rootdir/etc/init.m3x_wifid.rc`（预置到 `vendor/etc/init`；`service m3x_wifid /system/bin/m3x_wifid`，
+       `class late_start`，`user root`，`group root net_admin wifi inet`，`on property:sys.boot_completed=1 start m3x_wifid`）
+     - `device/meizu/m3x/device.mk` PRODUCT_PACKAGES 增加 `init.m3x_wifid.rc`、`m3x_wifid`；
+       `device/meizu/m3x/rootdir/Android.mk` 的 rc 预置项由 `init.m3x_wifi_fix.rc` 改为 `init.m3x_wifid.rc`；删除 `init.m3x_wifi_fix.rc`。
+     - 实现与原脚本逻辑等价：AF_UNIX SOCK_DGRAM 直接连 `/data/misc/wifi/sockets/wlan0` 发
+       `LIST_NETWORKS` / `GET_NETWORK <id> <field>` / `SET_NETWORK` / `STATUS` / `SELECT_NETWORK`
+       （不再依赖 wpa_cli / app_process / dex）；supplicant 无该网络或被标 DISABLED 时通过平台原生
+       `/system/bin/service call wifi 18 i32 <nid> i32 1 s16 com.android.shell` 调 `IWifiManager.enableNetwork`
+       （disableOthers=true），输出含 `00000001` 视为 true；每 2 s 一轮、ensure 10 s 节流、SELECT_NETWORK 6 s 节流；
+       消毒字段与脚本一致（bssid="" / ieee80211w=0 / key_mgmt=WPA-PSK / proto=RSN / pairwise=CCMP / group=CCMP / scan_ssid=1）；
+       日志 `/data/local/tmp/m3x_wifid.log`（>200 KB 轮转 `.old`）。支持 `m3x_wifid status`、`m3x_wifid ensure [nid]` 自检。
+- 编译：云主机 NDK r21e `aarch64-linux-android29-clang++ -static -O2 -s` → 840640 B，
+  md5 `bef72a4c9931ae0ccb37ce97a18f0c39`（ELF aarch64 statically linked stripped）。
+- 设备实测（原始输出）：
+  - `m3x_wifid status`：`LIST_NETWORKS: 0 \xe9\x97\xaa…\xe5\x8a\x88 any [CURRENT]`；`STATUS: wpa_state=COMPLETED ip_address=192.168.5.47 bssid=c8:98:28:25:6c:72`
+  - `m3x_wifid ensure 0` → `enableNetwork(0)=true`（exit=0）
+  - `stop m3x_wifi_fix` 后独立运行 `/data/local/tmp/m3x_wifid` 12 s：`/data/local/tmp/m3x_wifid.log` =
+    `12-31 11:51:29 m3x_wifid starting (pid 4604)` / `12-31 11:51:38 state=COMPLETED`；`ps -A` 见 `root 4604 ... m3x_wifid`；
+    `getprop init.svc.m3x_wifi_fix` = `stopped`。
+  - 部署后 `dumpsys connectivity`（11:52）：`Active default network: 102`，`type: WIFI[] state: CONNECTED/CONNECTED`，
+    `Capabilities: ...&VALIDATED&...`，`Score{60} everValidated{true} partialConnectivity{false}`；
+    `ip route get 223.5.5.5` → `223.5.5.5 via 192.168.5.1 ... dev wlan0 src 192.168.5.47`。
+- 设备 /system 已按 ROM 布局部署（p29 是 page cache，整包/镜像写入后持久）：`/system/bin/m3x_wifid`（md5 `bef72a4c…`）、
+  `/system/vendor/etc/init/init.m3x_wifid.rc`；已删除 `/system/vendor/etc/init/init.m3x_wifi_fix.rc`、
+  `/system/bin/m3x_wifi_fix.sh`、`/system/etc/m3x_wifictl.dex`（旧文件备份在
+  `/data/local/tmp/init.m3x_wifi_fix.rc.bak_20261231`、`/data/local/tmp/m3x_wifi_fix.sh.bak_20261231`、
+  `/data/local/tmp/m3x_wifi_fix.sh.bak2_20261231`）。旧 init 服务 `m3x_wifi_fix` 已 stop；本次开机内
+  `m3x_wifid` 以进程 PID 4604 运行，下次重启由 `init.m3x_wifid.rc`（`sys.boot_completed=1`）自动拉起。
+- `tools/device-fixes/` 里的 `m3x_wifi_fix.sh` / `wifictl` 仅留作历史记录与排障参考，不再进入 ROM 构建，设备上已移除。
