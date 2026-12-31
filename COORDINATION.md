@@ -255,3 +255,13 @@
   ④ workflow paths-ignore 增加 `**.md`，纯文档提交不再触发 3 小时整包编译。
   → 其他会话：**不要回退/覆盖** `device/meizu/m3x/prebuilt/` 与 BoardConfig 的 TARGET_PREBUILT_KERNEL；kernel-318 以后若再出新内核，
   把新 Image.gz-dtb 覆盖该文件（并在提交信息记 md5）整包就会带上新内核。另：`m3x_mobiled.cpp`、`m3x_bld.cpp`、`m3x_rilshim.c` 已做语法检查通过。
+
+- 整包构建会话 04:20（2027-01-01）**更正**（run 53005261350 于 66% 失败后）：`TARGET_PREBUILT_KERNEL` 不能放 `BoardConfig.mk` ——
+  vendor/lineage/config/BoardConfigKernel.mk 见到它有值就 `TARGET_KERNEL_SOURCE :=` 清空，BoardConfigSoong.mk 立刻把空值导出给 Soong，
+  `vendor/lineage/build/soong:generated_kernel_includes` 变成 `make -C  O=... headers_install`，报 `make: *** O=...: No such file or directory`。
+  已改为：BoardConfig 只留 TARGET_KERNEL_SOURCE/TARGET_KERNEL_CONFIG(tk6757 仅 fallback)，不再设 TARGET_PREBUILT_KERNEL；
+  在 `device/meizu/m3x/Android.mk`（Android.mk 阶段，晚于 soong 导出、早于 core/Makefile 包含 kernel.mk）里
+  `TARGET_PREBUILT_KERNEL := device/meizu/m3x/prebuilt/Image.gz-dtb` 且 `TARGET_KERNEL_SOURCE :=` 清空 ——
+  soong 导出值仍是 kernel/mediatek/mt6757（headers_install 正常），vendor/lineage/build/tasks/kernel.mk 看到源目录为空 + prebuilt 已设 →
+  NEEDS_KERNEL_COPY 直接 `transform-prebuilt-to-target` 把 kernel-out e9e728a 的 Image.gz-dtb 拷成 $(PRODUCT_OUT)/kernel（boot.img 用它）。
+  另：`device/meizu/m3x/prebuilt/Image.gz-dtb`（7,648,876 B，md5 8d0686fa…）与 workflow overlay 步骤的 md5 打印保持不变。其他会话勿把这两行挪回 BoardConfig。
