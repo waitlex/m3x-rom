@@ -30,15 +30,19 @@ while [ $i -lt 20 ]; do
 done
 log "post-boot wait=${i}s sim=$(getprop gsm.sim.state) net=$(getprop gsm.network.type)"
 
+# Always run one clean RIL/CFUN cycle at boot.  With the framework's original
+# boot order the IMS PDN frequently lands on ccmni2/cid2, where the modem does
+# not deliver 100022/100023 to IMCB and IMSM never sends 900008.  After a
+# cycle_mobile the default data call takes ccmni1/cid2 and the modem delivers
+# 100022/100023, so IMS REGISTER completes.
+log "initial cycle"
+/system/bin/sh /data/local/tmp/m3x_cycle_mobile.sh >> "$LOG" 2>&1
+log "initial cycle rc=$? sim=$(getprop gsm.sim.state) net=$(getprop gsm.network.type)"
+
 attempt=1
 ok=0
 while [ $attempt -le 3 ]; do
-  if [ "$(getprop gsm.network.type)" != "LTE" ] || [ "$(getprop gsm.sim.state)" != "LOADED" ]; then
-    log "cycle attempt=$attempt"
-    /system/bin/sh /data/local/tmp/m3x_cycle_mobile.sh >> "$LOG" 2>&1
-    log "cycle rc=$? sim=$(getprop gsm.sim.state) net=$(getprop gsm.network.type)"
-  fi
-  if [ "$(getprop gsm.network.type)" = "LTE" ]; then
+  if [ "$(getprop gsm.network.type)" = "LTE" ] && [ "$(getprop gsm.sim.state)" = "LOADED" ]; then
     /system/bin/sh /data/local/tmp/m3x_ims_boot.sh >> "$LOG" 2>&1
     rc=$?
     log "ims_boot rc=$rc"
@@ -47,8 +51,11 @@ while [ $attempt -le 3 ]; do
       break
     fi
   fi
+  log "ims_boot failed attempt=$attempt -> clean cycle"
+  /system/bin/sh /data/local/tmp/m3x_cycle_mobile.sh >> "$LOG" 2>&1
+  log "cycle rc=$? sim=$(getprop gsm.sim.state) net=$(getprop gsm.network.type)"
   attempt=$((attempt + 1))
-  sleep 8
+  sleep 5
 done
 
 log "bringup done ok=$ok sim=$(getprop gsm.sim.state) net=$(getprop gsm.network.type) imspa=$(pidof imspa_cli_new) stack=$(pidof volte_stack) ua=$(pidof volte_ua) imcb=$(pidof volte_imcb)"
@@ -79,7 +86,16 @@ while true; do
   if ! pidof imspa_cli_new >/dev/null 2>&1 || ! pidof volte_stack >/dev/null 2>&1 || ! pidof volte_ua >/dev/null 2>&1 || ! pidof volte_imcb >/dev/null 2>&1; then
     log "keeper ims missing -> restart ims"
     /system/bin/sh /data/local/tmp/m3x_ims_boot.sh >> "$LOG" 2>&1
+    rc=$?
     log "keeper ims rc=$?"
+    if [ "$rc" != "0" ]; then
+      log "keeper ims failed -> cycle + retry"
+      /system/bin/sh /data/local/tmp/m3x_cycle_mobile.sh >> "$LOG" 2>&1
+      if [ "$(getprop gsm.network.type)" = "LTE" ]; then
+        /system/bin/sh /data/local/tmp/m3x_ims_boot.sh >> "$LOG" 2>&1
+        log "keeper retry ims rc=$?"
+      fi
+    fi
     regbad=0
     continue
   fi
@@ -95,7 +111,16 @@ while true; do
       regbad=0
       log "keeper ims not registered -> restart ims"
       /system/bin/sh /data/local/tmp/m3x_ims_boot.sh >> "$LOG" 2>&1
+      rc=$?
       log "keeper ims rc=$?"
+      if [ "$rc" != "0" ]; then
+        log "keeper ims failed -> cycle + retry"
+        /system/bin/sh /data/local/tmp/m3x_cycle_mobile.sh >> "$LOG" 2>&1
+        if [ "$(getprop gsm.network.type)" = "LTE" ]; then
+          /system/bin/sh /data/local/tmp/m3x_ims_boot.sh >> "$LOG" 2>&1
+          log "keeper retry ims rc=$?"
+        fi
+      fi
     fi
   fi
 done

@@ -2258,3 +2258,49 @@ AFTER=b75ed14f3e7e4e738bd9d1ec8c7922c5
   下次自然重启将加载 k357，同时生效 TEEI 忙等待轮询修复与 `sw-rstkey=102`（KEY_HOME），并保留触控/充电/音量加修复。
 - 重启后请验证：`soter.teei.init=INIT_OK`、`m3x_mbackd` 存活、轻触 mBack 上报 KEY_BACK(158)、按压上报 KEY_HOME(102)
   且不再呼出音量面板；并回归触控、充电、音量加、WiFi、音频、LocalSend 等既有修复。其他会话请勿再覆盖 p25。
+
+## 2026-12-31 19:05–19:42 会话：k357 卡开机 logo 恢复 p25=k354；重启后全链路回归通过
+
+- **k357 卡开机 logo 与恢复**：19:0x 用户重启后卡在开机 logo、USB 完全掉线。进 Recovery 后挂载 `/dev/block/mmcblk0p31` 到 `/data`，
+  确认 p25 是 mBack 会话写入的 k357（md5 `9a468f52ec09ede3dd6fa44818cea7f7`），`m3x_boot_fix.log` 无新记录。
+  用 `/data/local/tmp/p25-backup-k354-20261231.img` dd 回 p25，回读 md5 `f7b2663e1f804121bf981761b8179fdd`；
+  并将最新 `m3x_boot_fix.sh`（`b563cf907bd334646ae21a4d6956d04c`）、`m3x_ims_boot.sh`（`c7ccdb58b6a80e65ac8732e00ebf3c01`）同步到 `/data/local/tmp`。
+  **注意：k357 未通过启动验证；p25 当前为 k354，mBack 会话若重做 k357 需先排查卡 logo 原因。**
+- **重启后 boot_fix 新 bind_restore 生效（19:34 启动）**：`m3x_boot_fix.log` 19:34:47 `bind /system/vendor/lib64/libm3xrilshim.so ok`，
+  随后 `volte_imcb`、`libvoltecompat32.so`、`libm3ximcbhook.so` 均 `bind ... ok`，59 秒完成 boot。
+  挂载与 md5 校验：`/system/vendor/lib64/libm3xrilshim.so` = `e2706108eba476d3d53150e70a0bf728`（p118），4 个文件均在 `/proc/mounts` 中 bind。
+- **WiFi 自动连接**：开机后自动连 `闪电旋风劈`（19:35:14 ASSOCIATING→19:35:35 ASSOCIATED），
+  `Active default network: 100`，`WIFI CONNECTED VALIDATED`，`wlan0 192.168.5.47/24`，`m3x_wifid` running。
+- **SIM/LTE/IMS 自动拉起**：boot_fix 启动 `m3x_boot_mobile.sh`；cycle 后 `sim=LOADED net=LTE op=46011`，
+  `ims_boot rc=0`、`IMS_OK vpid=5511`、`Reg[0] = Registered`，`ims=5509 5511 5512 5513`；`ping 223.5.5.5` 32.8 ms。
+- **真实入站短信**：19:39:15 返利网验证码入站，`RILSHIM: SMS URC id=1003 ...` → `ReceiveSmsMessageAction` →
+  `content://sms/inbox/10`（`_id=10`，【返利网】1426…）；未用本机卡发短信。
+- **拨号/挂断/二次呼叫闭环**：19:40:12 拨 10000（`am start -a android.intent.action.CALL -d tel:10000`）→ `TC@1 ACTIVE`（IMS）；
+  19:41:01 `req12 injected CCCI 100063 cid=1` → UA `ACTIVE: send BYE` → `mCalls` 清空；
+  19:41:26 二次拨 10000 → `state_change/0/1/ACTIVE` / `TC@2 SET_ACTIVE`；19:41:45 `BYE` → `SET_DISCONNECTED`、`mCallState=0`。
+- 当前状态（19:42）：重启后 SIM/LTE/移动数据/WiFi 自动连接/IMS/SMS/通话闭环全部回归通过；p25=k354。
+  仍待完成：将 `/data/local/tmp` 脚本+bind 方案固化进 ROM 镜像（当前重启依赖 boot_fix 的 bind_restore）；
+  k357 mBack/TEEI 修复需重新处理后再测。
+
+## 2026-12-31 20:28–20:45 会话：重启回归发现 IMS PDN 落 CID1 导致无 900008；p119 强制 IMS profileId=2
+
+- 将 `m3x_boot_mobile.sh`（md5 `9bacd0cb1e5811484cca51ae54a1677c`，boot 后强制先 cycle）、
+  `rebuild_ims_v35.sh`（md5 `a2fb4b102bb6bb187faeb4a488efaa43`，移除注入）和
+  `imspa_cli_new`（md5 `d67aa2cb1f455fa6cc9bf9a37f775e29`，argv netid 覆盖修复）固化到 `/data/local/tmp`，repo 同步。
+- 20:30 `adb reboot` 回归：20:30:42 boot_completed，WiFi 自动获取 `192.168.5.47/24`；
+  20:32:27 `initial cycle rc=0 sim=LOADED net=LTE`。但随后 `m3x_ims_boot.sh` 4 次 attempt 全部
+  `imsnet wait=1s netid=10x iface=ccmni1 cid=1`，`imspa_probe.out` 只收到 `900005`，**没有 `900008`**，
+  每次 `IMSPA_NO_PDN_IND` → `IMS_BOOT_FAILED`；`boot_mobile` 20:34:27 触发失败的 clean cycle，
+  20:35:45 cycle rc=0 后重试仍 `cid=1`、无 900008。证明**: 重启后仅靠强制 cycle 不能稳定拿到 CID2，
+  必须保证 IMS PDN 使用 CID 2**（`m3x_ims_boot.sh` 依赖 shimlog 中的 `AT+CGDCONT=<cid>,"IPV4V6","ims"`）。
+- 根因：AOSP Q 在 46011 上请求 IMS APN 时 `req27` 的 profileId 为 1（默认 ctlte profileId=0 占 CID0），
+  mtk-ril 用 profileId 作为 `AT+CGDCONT=<cid>`；历史上成功时（18:03 `ccmni0 cid2`、20:17 `ccmni1 cid2`）
+  均落在 CID2，而 shim 的 `AT+CGDATA=\"M-CCMNI\",2,2` FAKE OK 与 IMSM/IMCB 100022/100023 路径也仅对 CID2 生效。
+- 修改 `device/meizu/m3x/rilshim/m3x_rilshim.c` req27：若 apn == "ims" 且 profileId != "2"，
+  将 `grown27[1]` 置为 "2" 并打印 `req27 ims profileId %s -> 2`，同时日志增加 `pid=%s`；
+  用 NDK28 编译出 `/private/tmp/m3x-ims/libm3xrilshim_p119.so`（52064 B，md5 `bffb93cc9e3178f4ba25acd109ef8648`），
+  **尚未部署**（需替换 `/data/local/tmp/m3x_boot_backup/libm3xrilshim.so` 并 bind 到 `/system/vendor/lib64/libm3xrilshim.so`，再重启 rild）。
+- 20:36–20:37 设备 adb 从 `device` 变为 `offline`（ioreg 仍见 M3X USB，ping 192.168.5.47 通，无 TCP 5555 端口），
+  `adb reconnect offline` / 重启 adb server 无法恢复；已挂主机 watcher `/private/tmp/m3x-ims/deploy_p119_auto.sh`
+  （日志 `/tmp/m3x_p119_host.log`）等设备 `device` 且 `boot_completed=1` 后自动 push p119、更新 backup、bind、停 boot_mobile、
+  跑 cycle + ims_boot 并记录到 `/data/local/tmp/m3x_p119_apply.log`。当前需设备侧重启/重新插拔 USB 才能继续。

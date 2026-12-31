@@ -1155,8 +1155,24 @@ static void m3x_onRequest(int request, void* data, size_t datalen, void* t) {
             grown27[6] = "IPV4V6";
         }
         grown27[7] = grown27[6];
-        ALOGI("M3XRIL: req27 pad 7->8 apn=%s user=%s protocol=%s rat=%s",
-              in27[2] ? in27[2] : "(null)", in27[3] ? in27[3] : "(null)",
+        /* The A6 modem only delivers the IMS PDN activation indications
+         * (CCCI 100022/100023) that IMSM/volte_imcb need when the IMS bearer
+         * is activated on CID 2.  AOSP Q derives the RIL profileId/CID for
+         * the "ims" APN from telephony state and after a fresh boot requests
+         * CID 1 (AT+CGDCONT=1,"IPV4V6","ims"), which leaves IMSM silent and
+         * volte_stack stuck in Disconnect.  Pin the IMS APN to CID 2 at the
+         * RIL boundary so every boot/retry gets the working bearer. */
+        if (in27[2] != NULL && strcmp(in27[2], "ims") == 0) {
+            static const char* ims_cid = "2";
+            if (in27[1] == NULL || strcmp(in27[1], "2") != 0) {
+                ALOGI("M3XRIL: req27 ims profileId %s -> 2 (IMS PDN must use CID2)",
+                      in27[1] ? in27[1] : "(null)");
+                grown27[1] = ims_cid;
+            }
+        }
+        ALOGI("M3XRIL: req27 pad 7->8 apn=%s pid=%s user=%s protocol=%s rat=%s",
+              in27[2] ? in27[2] : "(null)", grown27[1] ? grown27[1] : "(null)",
+              in27[3] ? in27[3] : "(null)",
               grown27[6] ? grown27[6] : "(null)", in27[0] ? in27[0] : "(null)");
         m3x_apn_push(in27[2]);
         data = (void*)grown27;
