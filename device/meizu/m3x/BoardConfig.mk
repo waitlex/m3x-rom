@@ -74,6 +74,14 @@ TARGET_KERNEL_SOURCE := kernel/mediatek/mt6757
 TARGET_KERNEL_ARCH := arm64
 TARGET_KERNEL_CONFIG := tk6757_66_n1_defconfig
 
+# Kernel: ship the kernel-318 branch's CI-built Image.gz-dtb (charging i2c3,
+# touch, m3b/mBack, TEEI, VOLUMEUP, KEY_HOME, perf fixes) as a prebuilt instead
+# of compiling the LCM-MTK cm-14.1 kernel. kernel/mediatek/mt6757/Android.mk
+# takes its `wildcard $(TARGET_PREBUILT_KERNEL)` branch when this file exists,
+# copies it to $(PRODUCT_OUT)/kernel and the boot image uses it directly.
+# The TARGET_KERNEL_* lines above stay as the fallback if it is ever removed.
+TARGET_PREBUILT_KERNEL := device/meizu/m3x/prebuilt/Image.gz-dtb
+
 # System-as-root, non-Treble: the system image is the root filesystem and the
 # MTK vendor tree keeps living in /system/vendor.
 BOARD_BUILD_SYSTEM_ROOT_IMAGE := true

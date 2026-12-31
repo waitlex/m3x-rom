@@ -146,6 +146,11 @@ jobs:
           cp -R "$GITHUB_WORKSPACE/device/mediatek/mt6757-common" device/mediatek/
           cp -R "$GITHUB_WORKSPACE/device/meizu/m3x" device/meizu/
           cp -R "$GITHUB_WORKSPACE/vendor/meizu/m3x" vendor/meizu/
+          # Kernel is a prebuilt now (TARGET_PREBUILT_KERNEL in BoardConfig.mk):
+          # the kernel-318 CI kernel-out Image.gz-dtb is committed under
+          # device/meizu/m3x/prebuilt/, so no kernel source build is needed.
+          ls -l device/meizu/m3x/prebuilt/Image.gz-dtb
+          md5sum device/meizu/m3x/prebuilt/Image.gz-dtb
           # MTK kernel DrvGen.py is Python 2 only; point kernel tooling at python2
           # (jammy still ships it in universe) instead of the default python3.
           sed -i 's|\$(python) \$(DRVGEN_TOOL)|python2 $(DRVGEN_TOOL)|' kernel/mediatek/mt6757/scripts/drvgen/drvgen.mk

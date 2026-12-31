@@ -58,7 +58,9 @@ PRODUCT_PACKAGES += \
     m3x_wifid \
     m3x_bld \
     m3x_mobiled \
-    imspa_cli_new
+    imspa_cli_new \
+    M3xImsService \
+    M3xImsOverlay
 
 # ------------------------------------------------------------------------------
 # Radio: AOSP rild + libm3xrilshim.so (loads stock Flyme A6 mtk-ril.so)
@@ -293,9 +295,9 @@ PRODUCT_TAGS += dalvik.gc.type-precise
 
 # ------------------------------------------------------------------------------
 # IMS / VoLTE ROM integration (native daemon + stock Flyme A6 MTK VoLTE stack)
+# The two APKs are BUILD_PREBUILT modules in ims/Android.mk (core/Makefile
+# rejects .apk files in PRODUCT_COPY_FILES).
 # ------------------------------------------------------------------------------
 PRODUCT_COPY_FILES += \
     $(DEVICE_PATH)/ims/prebuilt/imsnet.dex:system/etc/m3x/imsnet.dex \
-    $(DEVICE_PATH)/ims/configs/android.hardware.telephony.ims.xml:system/etc/permissions/android.hardware.telephony.ims.xml \
-    $(DEVICE_PATH)/ims/apk/M3xImsService.apk:system/app/M3xImsService/M3xImsService.apk \
-    $(DEVICE_PATH)/ims/apk/M3xImsOverlay.apk:system/product/overlay/M3xImsOverlay/M3xImsOverlay.apk
+    $(DEVICE_PATH)/ims/configs/android.hardware.telephony.ims.xml:system/etc/permissions/android.hardware.telephony.ims.xml
