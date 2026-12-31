@@ -2190,3 +2190,33 @@ kpd: report Linux keycode = 114
 - 待用户下次自然重启后验证：内核启动日志 TEEI 不再卡 `switch_to_t_os_stages2`、`soter.teei.init=INIT_OK`、
   `teei_daemon`/`m3x_mbackd` 运行、轻触 BACK / 长按 HOME 按键事件，并回归触控、充电、音量加、WiFi、音频等既有修复。
 
+
+## 2026-12-31 18:06 视频会话：设备重启后成功写入 p25 = k355（回读 b75ed14f…），待下次自然重启验证音量加
+
+- 用户 17:55 重启后设备上线（`M92QACPTWY3CB device`，uptime 499 s）。此时 `adb shell` uid=2000 且 `/system/bin/su` 不存在，
+  两个 watcher 读 p25 md5 得到空串而 ABORT；执行 `adb root`（userdebug `ro.build.type=userdebug`）后 uid=0，设备侧命令恢复正常。
+- 重启后现状：p25 仍是 k354 `f7b2663e1f804121bf981761b8179fdd`；运行中 DT
+  `/proc/device-tree/keypad@10010000/mediatek,kpd-hw-init-map` 仍为 `72000000 00000000 00000000 ...`（只有 HW0→114，HW1 缺失）；
+  `/system/lib/libMtkOmxVdecEx.so` 与 `/data/m3xv/vdec.so` 均 md5 `0efe466d8437b854187735b3c3a78163`（PiliPlus 解码器修复保持）；
+  STREAM_MUSIC 当前为 2（本轮未做有声播放）。
+- 直接 `dd` 写 p25 时 dmesg 出现 `msdc0 XXX CMD<13> resp<0x04000d00>, write protection violation`，dd 虽回 `DD_RC=0` 但回读仍是 k354。
+  按既有流程执行 `echo "b 1 0 a 0" > /proc/msdc_debug` 后**必须再 `cat /proc/msdc_debug >/dev/null`** 才会真正解析执行复位：
+  内核 `msdc_debug_proc_write` 只缓存命令，`msdc_debug_proc_show` 读时才解析；设备 dmesg 此时出现
+  `msdc0 -> do disable Cache ...`、`msdc0 reset card`、`mmc0: tried to reset card`。
+- 复位后重新写入成功（原始输出）：
+
+```text
+BEFORE=f7b2663e1f804121bf981761b8179fdd
+4096+0 records in
+4096+0 records out
+16777216 bytes (16 M) copied, 0.324844 s, 49 M/s
+DD_RC=0
+AFTER=b75ed14f3e7e4e738bd9d1ec8c7922c5
+```
+
+  写前备份 p25 到 `/data/local/tmp/p25-backup-k354-20261231.img`（md5 `f7b2663e…`）；写入镜像
+  `/data/local/tmp/boot-k355-volup-16M.img`（md5 `b75ed14f…`）；drop_caches 后回读 p25 md5 `b75ed14f…`，无新增 WP 错误。
+- **未 reboot（按约定）**：当前运行内核仍加载旧 k354 DTB，实体音量加键要等**下一次自然重启**后才生效；p25 已是 k355。
+- mBack 会话的 k356 未写入（其 watcher 同样因重启后 `su` 缺失读到空 md5 而中止），p25 现为 k355，可由 mback 会话在 k355 基础上继续升级 k356。
+
+

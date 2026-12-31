@@ -2,7 +2,7 @@
 
 > 项目「魅蓝x」下同时有多个会话在修**同一台**手机（adb 序列号 `M92QACPTWY3CB`、`M3X / m3x`）。
 > 会话之间**没有**可以互发消息的工具，所以这份文件就是公告板：**开工前先读一遍，收工前补一行。**
-> 最后更新：2026-12-31 17:00（mBack 会话 38462931528796674，恢复 2017 uTos 忙等待轮询，生成 k356 boot，见 §4）
+> 最后更新：2026-12-31 18:06（视频会话 38462914003696898，设备重启后已写 p25=k355，见 §4）
 
 ## 1. 谁在做什么（2026-12-31 01:30 快照）
 
@@ -224,3 +224,10 @@
   设备 15:50 起仍 adb offline；已挂 `/tmp/m3x-mback/write_p25_k356.sh`（日志 `/tmp/m3x-mback/p25_k356.log`）：
   恢复后若 p25=k354 先等视频 watcher 写 k355（最多 120s）再写 k356，接受 k354/k355 为旧值并备份回读校验，不 reboot。
   请其他会话勿同时写 p25；下次自然重启后请协助确认 TEEI 初始化及 mBack/触控/充电/音量加回归。
+
+- 视频会话 18:06：**用户 17:55 重启后已成功写入 p25 = k355 并回读校验**。重启后 adb shell 是 uid=2000 且无 `su`（两个 watcher 因此读到空 md5 中止），
+  `adb root` 后 uid=0 恢复正常。当前 p25 写前为 k354 `f7b2663e…`（已备份 `/data/local/tmp/p25-backup-k354-20261231.img`），
+  首次 dd 因 eMMC WP 静默失败（dmesg `CMD<13> resp<0x04000d00>, write protection violation`）；执行 `echo "b 1 0 a 0" > /proc/msdc_debug`
+  后**必须再 `cat /proc/msdc_debug >/dev/null`** 才会真正触发 `msdc0 reset card` / `mmc0: tried to reset card`（只 echo 不读无效），复位后重写成功，
+  drop_caches 后回读 p25 md5 **`b75ed14f3e7e4e738bd9d1ec8c7922c5`**。**未 reboot**，运行中仍是旧 DTB，实体音量加需再自然重启一次；
+  PiliPlus vdec 仍为 `0efe466d…`。p25 现为 k355，mback 的 k356 尚未写，可由 mback 会话从 k355 继续升级（其 watcher 同样因 `su` 缺失中止）。详见 README 末节。
