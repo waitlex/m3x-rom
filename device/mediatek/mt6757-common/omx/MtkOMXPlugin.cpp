@@ -45,10 +45,6 @@ public:
             const OMX_CALLBACKTYPE* callbacks, OMX_PTR appData,
             OMX_COMPONENTTYPE** component) override {
         if (!mHandle) return OMX_ErrorUndefined;
-        if (isBrokenComponent(name)) {
-            ALOGW("rejecting unusable component %s", name);
-            return OMX_ErrorComponentNotFound;
-        }
         return mGetHandle(reinterpret_cast<OMX_HANDLETYPE*>(component),
                 const_cast<char*>(name), appData,
                 const_cast<OMX_CALLBACKTYPE*>(callbacks));
@@ -63,16 +59,11 @@ public:
             OMX_U32 index) override {
         if (!mHandle) return OMX_ErrorUndefined;
 
-        // OMXMaster indexes the list exposed by this plugin.  Translate that
-        // index while omitting Oreo components that cannot work with the
-        // Android 10 kernel/userspace interface.
-        OMX_U32 visible = 0;
-        for (OMX_U32 raw = 0;; ++raw) {
-            OMX_ERRORTYPE err = mEnum(name, static_cast<OMX_U32>(size), raw);
-            if (err != OMX_ErrorNone) return err;
-            if (isBrokenComponent(name)) continue;
-            if (visible++ == index) return OMX_ErrorNone;
-        }
+        // OMXMaster indexes the list exposed by this plugin.  On the Meizu
+        // M3X the hardware MTK video decoders are enabled (the Vcodec ABI is
+        // bridged by the vendor OMX shim stack), so every component reported
+        // by libMtkOmxCore.so is exposed unmodified.
+        return mEnum(name, static_cast<OMX_U32>(size), index);
     }
 
     OMX_ERRORTYPE getRolesOfComponent(const char* name,
@@ -95,16 +86,6 @@ public:
     }
 
 private:
-    static bool isBrokenComponent(const char* name) {
-        return name != nullptr &&
-                (!strcmp(name, "OMX.MTK.VIDEO.ENCODER.AVC") ||
-                 // All MTK Oreo video decoders use the incompatible Vcodec
-                 // userspace ABI. Some loop on open(), while others crash the
-                 // Android 10 OMX service after opening the driver.
-                 !strncmp(name, "OMX.MTK.VIDEO.DECODER.",
-                          strlen("OMX.MTK.VIDEO.DECODER.")));
-    }
-
     template <typename T> T load(const char* symbol) {
         T fn = reinterpret_cast<T>(dlsym(mHandle, symbol));
         if (!fn) ALOGE("missing %s", symbol);

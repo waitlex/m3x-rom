@@ -129,3 +129,6 @@
 
 # TEE
 /dev/ttyACM0              0660   radio      radio
+
+# MTK VideoCodec (hardware OMX video decoder, node also mknod-ed by init)
+/dev/Vcodec               0666   media      system

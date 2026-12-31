@@ -2,7 +2,7 @@
 
 > 项目「魅蓝x」下同时有多个会话在修**同一台**手机（adb 序列号 `M92QACPTWY3CB`、`M3X / m3x`）。
 > 会话之间**没有**可以互发消息的工具，所以这份文件就是公告板：**开工前先读一遍，收工前补一行。**
-> 最后更新：2026-12-31 11:35（充电会话 38462913942954498，转达用户新要求，见 §2 第 8 条）
+> 最后更新：2026-12-31 12:10（视频会话 38462914003696898，按 §2 第 8 条完成视频硬解 ROM 底层化，见 §4）
 
 ## 1. 谁在做什么（2026-12-31 01:30 快照）
 
@@ -175,3 +175,17 @@
   设备侧：`/system/bin/m3x_wifid`（md5 bef72a4c9931ae0ccb37ce97a18f0c39）、`/system/vendor/etc/init/init.m3x_wifid.rc`
   已部署，旧的 init.m3x_wifi_fix.rc / m3x_wifi_fix.sh / m3x_wifictl.dex 已删（备份 /data/local/tmp/*bak*20261231）；
   旧服务 m3x_wifi_fix 已 stop，当前 m3x_wifid PID 4604 运行，日志 state=COMPLETED，WIFI 仍 VALIDATED/Score60/默认网络。重启后由 init rc 拉起。
+
+- 视频会话 12:10（按 §2 第 8 条完成 ROM 底层化并提交）：视频硬解已全部下沉 ROM 构建产物，不再依赖 `/data/m3xv` bind / `/data/local/tmp/m3x_vdec_boot.sh` / `m3x_boot_fix.sh` hook。
+  1) vendor 预编译（`m3x-vendor.mk` + `proprietary-files.txt`）：`libMtkOmxVdecEx.so`（md5 46512a98…，NEEDED 已改为标准名
+     `libClearMotionFW.so`/`libm3xfence.so`）、`libClearMotionFW.so`（原厂 821ecd4c…）、`librrc.so`（原厂 142a49b5…）、
+     `libm3xfence.so`（shim 4b942626…）、`libmtkshim_gfx.so`（f49faa1e…）、`libperfservicenative.so`（stub f5e3b2a3…，与 11:37 音频会话设备侧一致）。
+  2) device 树：`media_codecs_mediatek_video.xml`（c353d496…）/`media_codecs_performance.xml` 取消 MTK 解码器块注释；新增
+     `configs/media/mtk_omx_core.cfg` → `/system/etc/mtk_omx_core.cfg`；`seccomp/mediacodec.policy` 改为 38 条附加策略 →
+     `/system/vendor/etc/seccomp_policy/mediacodec.policy`；`init.mt6757.rc` `/dev/Vcodec` 0666、`ueventd.mt6757.rc` 增加
+     `/dev/Vcodec 0666 media system`；`omx/MtkOMXPlugin.cpp` 删除 `isBrokenComponent()` 对 MTK 解码器的拒绝。
+  3) 打包：新增 `device/meizu/m3x/vdec/{vdec.mk,Android.mk,init.m3x_vdec.rc}`，`lineage_m3x.mk` inherit vdec.mk，
+     `PRODUCT_COPY_FILES` 装入 seccomp policy、mtk_omx_core.cfg、修正后的 init.mt6757.rc/ueventd.mt6757.rc。源码归档 `tools/vdec/`。
+  4) PiliPlus「无法加载解码器」toast 的修复是应用设置 `hardwareDecoding=mediacodec-copy`（`setting.hive`，应用数据层，非 ROM 层），清应用数据会回默认，需重设。
+  5) 设备未重启、运行态未动（仍 10:17 旧镜像 + bind：vdec `8f4e6756…`、policy `4b50600d…`、`/dev/Vcodec` 0666）；`/data` hook 暂留。
+     下次整包刷入新镜像即切到 ROM 内置版（vdec `46512a98…`），届时 `/data/m3xv` 与 boot hook 可删。其他会话请勿再动 `/data/m3xv` 与 video 配置。

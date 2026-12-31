@@ -1988,3 +1988,35 @@ Re-checked the "GPU pinned at 230 MHz" story on the live device after a fresh bo
   `/data/local/tmp/m3x_wifi_fix.sh.bak2_20261231`）。旧 init 服务 `m3x_wifi_fix` 已 stop；本次开机内
   `m3x_wifid` 以进程 PID 4604 运行，下次重启由 `init.m3x_wifid.rc`（`sys.boot_completed=1`）自动拉起。
 - `tools/device-fixes/` 里的 `m3x_wifi_fix.sh` / `wifictl` 仅留作历史记录与排障参考，不再进入 ROM 构建，设备上已移除。
+
+### 12-31 12:10 轮：视频硬解按 COORDINATION §2 第 8 条整体下沉到 ROM 底层（已提交）
+
+把此前靠 `/data/m3xv` 5 个文件 bind 到 `/system` + `/dev/Vcodec` chmod 666 + `m3x_boot_fix.sh` hook 调
+`m3x_vdec_boot.sh` 的临时硬解方案，全部改造为 ROM 构建产物（device 树 / vendor 树，随整包镜像固化，不再依赖任何 /data 脚本）：
+
+- **vendor 预编译（`vendor/meizu/m3x/proprietary/lib/`，`m3x-vendor.mk` + `proprietary-files.txt` 已登记）**：
+  - `libMtkOmxVdecEx.so` md5 `46512a9816e72f75c2e6abf3d411f64a`：以之前 deploy 版（`8f4e6756…`）为底，用 LIEF 原地改
+    `DT_NEEDED` 等长字符串 `/data/m3xv/clear.so`→`libClearMotionFW.so`、`/data/m3xv/fence.so`→`libm3xfence.so`（剩余 NUL），
+    19 个 NEEDED 全部是标准库名，dynsym 未动。
+  - `libClearMotionFW.so` md5 `821ecd4c…`（Flyme 原厂，NEEDED `librrc.so` 由 ROM 内 `librrc.so` 解析）、`librrc.so` md5 `142a49b5…`（原厂）。
+  - `libm3xfence.so` md5 `4b942626…`（`m3x_fence_shim.c` + LIEF 追加 NEEDED `libmtkshim_gfx.so`）、`libmtkshim_gfx.so` md5 `f49faa1e…`（早期 bring-up gfx 垫片）。
+  - `libperfservicenative.so` md5 `f5e3b2a3…`（`perfservicenative_stub.c` 全量 no-op 桩，与 11:37 音频会话部署到设备的一致）。
+  - `libMtkOmxCore.so` 保持原厂 `9e0a74ea…`（已在 vendor 树）；core 读 `/system/etc/mtk_omx_core.cfg` 即可，无需再 patch 字符串。
+- **配置文件（`device/mediatek/mt6757-common/`）**：
+  - `configs/media/media_codecs_mediatek_video.xml` = deploy 版 `c353d496…`（取消 8 个 MTK 解码器块注释）；
+  - `configs/media/media_codecs_performance.xml`：取消 MTK 解码器性能块注释（原"Oreo ABI 不可用"注释头尾已删）；
+  - 新增 `configs/media/mtk_omx_core.cfg`（原厂 `omx.cfg`，15 个 `OMX.MTK.VIDEO.DECODER.*` 组件表）→ 安装到 `/system/etc/mtk_omx_core.cfg`；
+  - `seccomp/mediacodec.policy` 改为**附加策略**（原 MTK 13 项 ∪ deploy 新增项 = 38 项，与 AOSP base `200c80a3` 无重复）→ 安装到 `/system/vendor/etc/seccomp_policy/mediacodec.policy`
+    （frameworks/av `SetUpMinijail` 会把 vendor 策略追加在 `/system/etc/seccomp_policy/mediacodec.policy` 之后，原设备 `/vendor` 无此文件所以此前从未生效）；
+  - `rootdir/etc/init.mt6757.rc`：`chmod 0660 /dev/Vcodec` → `0666`（mediacodec uid 不在 media 组）；`rootdir/etc/ueventd.mt6757.rc` 增加 `/dev/Vcodec 0666 media system` 静态规则。
+- **源码**：`device/mediatek/mt6757-common/omx/MtkOMXPlugin.cpp` 删除 `isBrokenComponent()` 对 `OMX.MTK.VIDEO.DECODER.*` / `OMX.MTK.VIDEO.ENCODER.AVC`
+  的拒绝，`makeComponentInstance` 直接 `mGetHandle`、`enumerateComponents` 直接 `mEnum`（与设备上回拉的 `libstagefrighthw.so 229b52ac…/80e0bad5…` 行为一致，重新整包编译也不会再把硬解组件筛掉）。
+- **打包**：新增 `device/meizu/m3x/vdec/{vdec.mk,Android.mk,init.m3x_vdec.rc}` 并在 `lineage_m3x.mk` inherit；
+  `vdec.mk` 安装 `init.m3x_vdec.rc`（on boot 对 `/dev/Vcodec` chmod 0666 兜底）并把 seccomp policy、`mtk_omx_core.cfg`、
+  修正后的 `init.mt6757.rc`（→`system/vendor/etc/init/hw/`）与 `ueventd.mt6757.rc`（→`system/vendor/ueventd.rc`）纳入 `PRODUCT_COPY_FILES`。
+- **源码归档**：`tools/vdec/{README.md,m3x_fence_shim.c,perfservicenative_stub.c,m3x_vidbench.c,probe_codecs.c}`（构建命令、二进制 md5、自检方法）。
+- **PiliPlus「无法加载解码器」toast**：mpv `hwdec=mediacodec` Surface 直通被老 MTK `SetParameter` 拒绝（`BadParameter 0x80001005`）→ 0.3 s 回退 ByteBuffer 硬解；
+  修复是把应用设置 `hardwareDecoding` 改为 `mediacodec-copy`（`setting.hive`，应用层数据，不属于 ROM 底层，清应用数据会回默认）。ROM 层硬解本身不受影响。
+- **设备现状（未重启、未动设备）**：当前运行实例仍是 10:17 那次启动的旧镜像 + `/data/m3xv` bind（`/system/lib/libMtkOmxVdecEx.so` md5 `8f4e6756…`、
+  `libperfservicenative.so` `f5e3b2a3…`、video xml `c353d496…`、seccomp policy `4b50600d…`、`/dev/Vcodec` `crw-rw-rw- media system`）；`m3x_vdec_boot.sh` hook 保留，
+  **下次整包刷入（或重启后由新镜像启动）即切换到 ROM 内置版本（vdec `46512a98…`），届时 `/data/m3xv` bind 与 boot hook 均冗余，可移除。**

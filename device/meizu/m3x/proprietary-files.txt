@@ -135,6 +135,10 @@ lib/libMtkOmxGsmDec.so
 lib/libMtkOmxMp3Dec.so
 lib/libMtkOmxRawDec.so
 lib/libMtkOmxVdecEx.so
+lib/libClearMotionFW.so
+lib/librrc.so
+lib/libm3xfence.so
+lib/libmtkshim_gfx.so
 lib/libMtkOmxVenc.so
 lib/libMtkOmxVorbisEnc.so
 lib/libMtkVideoSpeedEffect.so

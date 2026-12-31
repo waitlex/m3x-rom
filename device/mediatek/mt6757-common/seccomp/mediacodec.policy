@@ -1,4 +1,13 @@
-#Mediatek used system call
+# MediaTek OMX video decoder seccomp additions for the Meizu M3X (m3x).
+#
+# This file is installed as /vendor/etc/seccomp_policy/mediacodec.policy.
+# frameworks/av/services/minijail reads it and appends it to the platform
+# /system/etc/seccomp_policy/mediacodec.policy at media.codec startup.
+# The Flyme Android-6 OMX decoder stack (libMtkOmxVdecEx.so +
+# libClearMotionFW.so/librrc.so) needs these additional syscalls once the
+# hardware decoders are enabled on Android 10.
+#
+#MediaTek used system calls
 getpid: 1
 gettid: 1
 sendto: 1
@@ -12,3 +21,28 @@ sched_getaffinity: 1
 flock: 1
 fchownat: 1
 fchmodat: 1
+sched_setaffinity: 1
+tgkill: 1
+rt_sigaction: 1
+rt_sigpending: 1
+getrusage: 1
+clock_getres: 1
+clock_nanosleep: 1
+epoll_create1: 1
+epoll_ctl: 1
+epoll_wait: 1
+eventfd2: 1
+fcntl64: 1
+getppid: 1
+uname: 1
+stat64: 1
+lstat64: 1
+getcwd: 1
+geteuid32: 1
+getegid32: 1
+prlimit64: 1
+sysinfo: 1
+kill: 1
+fsync: 1
+fdatasync: 1
+msync: 1

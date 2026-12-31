@@ -1,0 +1,8 @@
+# Meizu M3X hardware video decoder (MTK OMX / Vcodec)
+#
+# init.mt6757.rc creates /dev/Vcodec in post-fs-data. This only guards the
+# permissions needed by the mediacodec uid in case the node already exists
+# with stricter modes (e.g. cold boot vs. init ordering).
+on boot
+    chmod 0666 /dev/Vcodec
+    chown media system /dev/Vcodec

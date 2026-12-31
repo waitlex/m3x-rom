@@ -238,6 +238,10 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/lib/libMtkOmxMp3Dec.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libMtkOmxMp3Dec.so \
     vendor/meizu/m3x/proprietary/lib/libMtkOmxRawDec.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libMtkOmxRawDec.so \
     vendor/meizu/m3x/proprietary/lib/libMtkOmxVdecEx.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libMtkOmxVdecEx.so \
+    vendor/meizu/m3x/proprietary/lib/libClearMotionFW.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libClearMotionFW.so \
+    vendor/meizu/m3x/proprietary/lib/librrc.so:$(TARGET_COPY_OUT_SYSTEM)/lib/librrc.so \
+    vendor/meizu/m3x/proprietary/lib/libm3xfence.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libm3xfence.so \
+    vendor/meizu/m3x/proprietary/lib/libmtkshim_gfx.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libmtkshim_gfx.so \
     vendor/meizu/m3x/proprietary/lib/libMtkOmxVenc.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libMtkOmxVenc.so \
     vendor/meizu/m3x/proprietary/lib/libMtkOmxVorbisEnc.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libMtkOmxVorbisEnc.so \
     vendor/meizu/m3x/proprietary/lib/libMtkVideoSpeedEffect.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libMtkVideoSpeedEffect.so \

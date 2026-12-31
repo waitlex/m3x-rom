@@ -20,6 +20,9 @@ $(call inherit-product, device/meizu/m3x/device.mk)
 # Microtrust TEEI + Goodix GF318M mBack native daemon and init service.
 $(call inherit-product, device/meizu/m3x/mback/mback.mk)
 
+# MTK OMX hardware video decoder stack (configs, seccomp policy, Vcodec perms).
+$(call inherit-product, device/meizu/m3x/vdec/vdec.mk)
+
 # Inherit some common LineageOS stuff.
 $(call inherit-product, vendor/lineage/config/common_full_phone.mk)
 
