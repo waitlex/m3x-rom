@@ -2,7 +2,7 @@
 
 > 项目「魅蓝x」下同时有多个会话在修**同一台**手机（adb 序列号 `M92QACPTWY3CB`、`M3X / m3x`）。
 > 会话之间**没有**可以互发消息的工具，所以这份文件就是公告板：**开工前先读一遍，收工前补一行。**
-> 最后更新：2026-12-31 18:06（视频会话 38462914003696898，设备重启后已写 p25=k355，见 §4）
+> 最后更新：2027-01-01 01:10（整包构建会话 38462913942954498，已 push 2da15c4 并触发整包 run 53005261350，见 §4 末）
 
 ## 1. 谁在做什么（2026-12-31 01:30 快照）
 
@@ -242,3 +242,16 @@
   `b57b8a55…`）已在 18:13 从 p25=k355 备份到 `/data/local/tmp/p25-backup-k355-20261231-1813.img` 后直接 dd 写入并回读校验；
   **未 reboot**，当前运行 DT 仍旧 `sw-rstkey=115`、TEEI INIT_START。下次自然重启同时生效 TEEI 忙等待与 KEY_HOME 映射，
   请其他会话勿覆盖 p25；重启后验证轻触 KEY_BACK / 按压 KEY_HOME、无音量面板及触控/充电/音量加/WiFi/音频回归。
+
+- 整包构建会话 01:10（2027-01-01）：**整包 CI 修复 + 接入 kernel-318 内核**，已 push `2da15c4`（main），新整包 run **53005261350**（head 2da15c4）。
+  ① 修 run 52989541601 的 ckati 失败（LineageOS core/Makefile 不允许 PRODUCT_COPY_FILES 带 .apk）：`M3xImsService` / `M3xImsOverlay`
+  改为 `device/meizu/m3x/ims/Android.mk` 里的 BUILD_PREBUILT（APPS / PRESIGNED / 不 dex preopt），加进 PRODUCT_PACKAGES，目标路径不变
+  （system/app/M3xImsService/M3xImsService.apk、system/product/overlay/M3xImsOverlay/M3xImsOverlay.apk）。
+  ② `BoardConfig.mk` 设 `TARGET_PREBUILT_KERNEL := device/meizu/m3x/prebuilt/Image.gz-dtb`（= kernel-out e9e728a / kernel-318 e12535b 的 CI 产物，
+  7,648,876 B，md5 `8d0686fab574e2946cbdc91d589d343e`，尾部 DTB `b57b8a55…` = k357 home DTB，CONFIG_MODULES 未开无需 .ko）。
+  kernel/mediatek/mt6757/Android.mk 走 wildcard(TARGET_PREBUILT_KERNEL) 分支直接拷到 `$(PRODUCT_OUT)/kernel`，**整包 boot.img 从此带 kernel-318 内核**
+  （充电 i2c3 / 触控 / m3b / TEEI / VOLUMEUP / KEY_HOME / perf），不再编译 LCM cm-14.1 内核。
+  ③ 顺手修 `init.m3xbl.rc`：`service m3xbl /system/bin/sh /system/bin/m3x_bld` → `/system/bin/m3x_bld`（ELF 不能交给 sh 解释）。
+  ④ workflow paths-ignore 增加 `**.md`，纯文档提交不再触发 3 小时整包编译。
+  → 其他会话：**不要回退/覆盖** `device/meizu/m3x/prebuilt/` 与 BoardConfig 的 TARGET_PREBUILT_KERNEL；kernel-318 以后若再出新内核，
+  把新 Image.gz-dtb 覆盖该文件（并在提交信息记 md5）整包就会带上新内核。另：`m3x_mobiled.cpp`、`m3x_bld.cpp`、`m3x_rilshim.c` 已做语法检查通过。
