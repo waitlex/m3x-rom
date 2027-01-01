@@ -333,6 +333,7 @@ lib/libvcodec_oal.so
 lib/libvcodec_utility.so
 lib/libvcodecdrv.so
 lib/libvfb_render.so
+lib/libvia_sockenv.so
 lib/libviagpsrpc.so
 lib/libvp8dec_sa.ca7.so
 lib/libvp8enc_sa.ca7.so
@@ -526,8 +527,10 @@ lib64/libperfservice.so
 lib64/libperfservicenative.so
 lib64/libpq_prot.so
 lib64/libpqservice.so
+lib64/libradstub.so
 lib64/libratconfig.so
 lib64/librender_engine.so
+lib64/libril_sockenv.so
 lib64/librilmtk.so
 lib64/librilmtkmd2.so
 lib64/libspeech_enh_lib.so

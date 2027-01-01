@@ -430,6 +430,7 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/lib/libvcodec_utility.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libvcodec_utility.so \
     vendor/meizu/m3x/proprietary/lib/libvcodecdrv.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libvcodecdrv.so \
     vendor/meizu/m3x/proprietary/lib/libvfb_render.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libvfb_render.so \
+    vendor/meizu/m3x/proprietary/lib/libvia_sockenv.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libvia_sockenv.so \
     vendor/meizu/m3x/proprietary/lib/libviagpsrpc.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libviagpsrpc.so \
     vendor/meizu/m3x/proprietary/lib/libvp8dec_sa.ca7.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libvp8dec_sa.ca7.so \
     vendor/meizu/m3x/proprietary/lib/libvp8enc_sa.ca7.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libvp8enc_sa.ca7.so \
@@ -617,8 +618,10 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/lib64/libperfservicenative.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libperfservicenative.so \
     vendor/meizu/m3x/proprietary/lib64/libpq_prot.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libpq_prot.so \
     vendor/meizu/m3x/proprietary/lib64/libpqservice.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libpqservice.so \
+    vendor/meizu/m3x/proprietary/lib64/libradstub.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libradstub.so \
     vendor/meizu/m3x/proprietary/lib64/libratconfig.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libratconfig.so \
     vendor/meizu/m3x/proprietary/lib64/librender_engine.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/librender_engine.so \
+    vendor/meizu/m3x/proprietary/lib64/libril_sockenv.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libril_sockenv.so \
     vendor/meizu/m3x/proprietary/lib64/librilmtk.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/librilmtk.so \
     vendor/meizu/m3x/proprietary/lib64/librilmtkmd2.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/librilmtkmd2.so \
     vendor/meizu/m3x/proprietary/lib64/libspeech_enh_lib.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libspeech_enh_lib.so \
