@@ -341,3 +341,17 @@
      libimsma*/libvt*、ffmpeg、libskia/libLLVM/libOpenCLIcd、libaal/libsoftkeymaster/libgoodixfingerprintd_binder 等）进 vendor/proprietary + proprietary-files.txt + m3x-vendor.mk。
   → 其他会话：不要回退 416ecaa，也不要把 libtinyalsa.so / libion.so 的 vendor blob 加回（会再次盖掉 AOSP 版）。
   设备侧 p29 已手工推入 74 个库；待 ci-modules 53131557418 出包后推 libtinyalsa/libion/libshim_hwc_gfx 再重启验证。
+
+- 开机修复会话 2027-01-01 19:50（追加两个 shim 提交 **eefd59a**、**60de3ce**；mods-11 已推设备，等用户重启）：
+  ① eefd59a：libshim_hwc_gfx 的 LOCAL_SHARED_LIBRARIES 加 libutilscallstack（让 hwcomposer 的 CallStack 引用也由这个 shim 提供；
+     mods-11 里已核验 libshim_hwc_gfx.so(32/64) DT_NEEDED 含 libutilscallstack.so 且导出 8 个符号齐全）。
+  ② 60de3ce：新增 libshim_audio_primary（libshims/audio_primary/audio_primary.c，32+64，stub）提供 audio.primary.mt6757.so 引用的
+     8 个 A10 已删除的 AudioSystem voice-unlock 符号（start/stopVoiceUnlockDL、get/freeVoiceUnlockDLInstance、GetVoiceUnlockULTime/DLLatency、
+     SetVoiceUnlockSRC、ReadRefFromRing）；TARGET_LD_SHIM_LIBS 加 `/system/lib{,64}/hw/audio.primary.mt6757.so|libshim_audio_primary.so`；
+     device.mk 加包。ci-modules 53132037947 正在构建 4 模块（libtinyalsa libion libshim_hwc_gfx libshim_audio_primary，main=60de3ce）。
+  ③ 已用 mods-11（eefd59a）产物手工推到设备 p29：/system/lib(64)/{libtinyalsa.so,libion.so,libshim_hwc_gfx.so}（md5 见 adb 记录），
+     并把设备 linker/linker64 的 hwcomposer shim 条目等长替换为 libshim_hwc_gfx.so（/system///lib{,64}/… 加斜杠补齐；保留原 /system 路径 realpath 归一），
+     新 linker md5 aa7e11846e1d33039e6c3737187fcbe4、linker64 md5 402c1cb785dfa656008eecb4536319e0（设备已核 md5 一致）。
+     设备 p29 当前 = ci59 + 前轮手工补丁 + 74 stock 库 + 本轮 6 个库 + 新 linker；**等用户重启验证**是否过 system_server/mixer_subscribe_events 与 hwcomposer。
+  ④ 其余还没进 ROM 的：audio shim 的 linker 条目（整包构建会带）、camera 系列 64 位 lib 缺的 GraphicBuffer 老构造等符号（不影响开机，后处理）。
+
