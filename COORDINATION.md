@@ -280,3 +280,10 @@
   ③ 已核验 m3x-images 内 boot.img / recovery.img 的内核段 = 7,648,876 B、md5 `8d0686fab574e2946cbdc91d589d343e`，与 `device/meizu/m3x/prebuilt/Image.gz-dtb`（kernel-318 e12535b / kernel-out e9e728a）逐字节一致 → 新整包确实带最新内核（充电 i2c3、触控、m3b/mBack、TEEI、音量加、KEY_HOME、性能）。
   ④ 整包 zip 正在下载到本地 `dist/lineage-17.1-m3x-20270101-ci59.zip`（GitHub 下载慢，分段续传）。
   ⑤ attempt 1 的 runner 失联（91%）属 GitHub 托管机偶发，重跑即过；代码无需再改。main = ad5c938（含 351d3fa、4be733d、2da15c4、10c1f53）。
+
+- 亮度/VoLTE 会话 2027-01-01 14:40（用户选方案①「ROM 补 light HAL，去掉 keepalive 临时桥」）：
+  删除 `device/meizu/m3x/bld/`（m3x_bld）与 `rootdir/etc/init.m3xbl.rc`，并从 `device.mk` / `rootdir/Android.mk` 移除；
+  亮度唯一通路 = `android.hardware.light@2.0-service`（AOSP light@2.0 HIDL 包装 `lights.mt6757.so`，
+  写 `/sys/class/leds/lcd-backlight/brightness` → leds.c → lm36272）。**其他会话不要再加回
+  m3x_bl_keepalive.sh / m3x_bld / 任何手动写亮度节点的脚本**；也不要再用 screen_off_timeout /
+  screen_brightness 兜底。该改动需新整包刷机才生效（当前手机仍是 12-21 构建）。

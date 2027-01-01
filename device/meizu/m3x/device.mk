@@ -52,11 +52,9 @@ PRODUCT_PACKAGES += \
     init.rilproxy.rc \
     init.rilproxy-mal.rc \
     init.mal.rc \
-    init.m3xbl.rc \
     init.m3x_wifid.rc \
     init.m3xims.rc \
     m3x_wifid \
-    m3x_bld \
     m3x_mobiled \
     imspa_cli_new \
     M3xImsService \
@@ -72,8 +70,11 @@ PRODUCT_PACKAGES += \
 
 # ------------------------------------------------------------------------------
 # Lights (AOSP light@2.0 HIDL wrapper around the MTK legacy lights.mt6757.so blob)
-# Without this service ILight::getService() returns null in LightsService JNI and
-# the framework never writes /sys/class/leds/lcd-backlight/brightness (black screen).
+# This is the ONLY backlight path: LightsService -> ILight::setLightState ->
+# lights.mt6757.so -> /sys/class/leds/lcd-backlight/brightness -> lm36272.
+# The old userspace mirror bridge (m3x_bl_keepalive.sh / native m3x_bld,
+# init.m3xbl.rc) was removed on 2027-01-01: it silently stopped syncing and left
+# the panel stuck at a very low level (see README 2027-01-01 root-cause note).
 # ------------------------------------------------------------------------------
 PRODUCT_PACKAGES += \
     android.hardware.light@2.0-service

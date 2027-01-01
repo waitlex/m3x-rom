@@ -2332,3 +2332,19 @@ AFTER=b75ed14f3e7e4e738bd9d1ec8c7922c5
 - 建议修复（待用户确认后做）：① ROM 底层补 light HAL 或让 framework 直接写 sysfs，去掉 keepalive；
   ② keepalive 加固：每 10–30s 无条件重写亮度、PID 锁用 boot_id/cmdline 校验；
   ③ 内核 lm36272 去掉 `last_code` 早退、leds.c 去掉同值早退、`screen_on` 无条件重写 BL_EN。
+
+## 2027-01-01 14:40 会话：按方案①去掉临时亮度桥，亮度改由 ROM 的 light@2.0 HAL 驱动
+
+- 用户选择方案①：「ROM 里补 light HAL，把 keepalive 这个临时桥去掉」。
+- 现状核对：`device/meizu/m3x/device.mk` 已含 `android.hardware.light@2.0-service`
+  （AOSP `hardware/interfaces/light/2.0/default` 直通包装 `lights.mt6757.so`，17de41c）；
+  VINTF manifest 已声明 `android.hardware.light@2.0::ILight/default`（`device/mediatek/mt6757-common/manifest.xml`）；
+  `ro.hardware=mt6757` → 加载 `/system/lib64/hw/lights.mt6757.so`（blob 写入路径
+  `/sys/class/leds/lcd-backlight/brightness`，strings 已核）；SELinux permissive（无额外策略需求）。
+- 本次删除：`device/meizu/m3x/bld/`（m3x_bld.cpp / Android.mk）、`device/meizu/m3x/rootdir/etc/init.m3xbl.rc`，
+  以及 `device.mk` 的 `init.m3xbl.rc` / `m3x_bld` 两行与 `rootdir/Android.mk` 的 prebuilt 块。
+  之后框架 `LightsService → ILight::setLightState → lights.mt6757.so → sysfs → leds.c → lm36272`
+  是唯一亮度通路（此前 `m3x_bl_keepalive.sh` / m3x_bld 停摆即导致 12-31 夜间「极暗」）。
+- 待办：push 触发整包 CI（~4h），新整包刷机后验证：`getprop init.svc.light-hal-2-0`=running、
+  `lshal | grep android.hardware.light` 有 default、拖亮度条 / 锁屏亮屏时
+  `/sys/class/leds/lcd-backlight/brightness` 跟随变化、dmesg 无 `[LM36272] ... failed`。
