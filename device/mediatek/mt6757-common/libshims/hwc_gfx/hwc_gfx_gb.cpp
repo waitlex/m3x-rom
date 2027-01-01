@@ -33,23 +33,23 @@
 using android::GraphicBuffer;
 using android::PixelFormat;
 
-extern "C" void m3x_legacy_graphicbuffer_ctor4(
+extern "C" __attribute__((visibility("default"))) void m3x_legacy_graphicbuffer_ctor4(
         GraphicBuffer* self, uint32_t width, uint32_t height, int32_t format,
         uint32_t usage)
         __asm__("_ZN7android13GraphicBufferC1Ejjij");
 
-extern "C" void m3x_legacy_graphicbuffer_ctor4(
+extern "C" __attribute__((visibility("default"))) void m3x_legacy_graphicbuffer_ctor4(
         GraphicBuffer* self, uint32_t width, uint32_t height, int32_t format,
         uint32_t usage) {
     new (self) GraphicBuffer(width, height, static_cast<PixelFormat>(format), usage);
 }
 
-extern "C" void m3x_legacy_graphicbuffer_ctor7(
+extern "C" __attribute__((visibility("default"))) void m3x_legacy_graphicbuffer_ctor7(
         GraphicBuffer* self, uint32_t width, uint32_t height, int32_t format,
         uint32_t usage, uint32_t stride, native_handle_t* handle, bool keepOwnership)
         __asm__("_ZN7android13GraphicBufferC1EjjijjP13native_handleb");
 
-extern "C" void m3x_legacy_graphicbuffer_ctor7(
+extern "C" __attribute__((visibility("default"))) void m3x_legacy_graphicbuffer_ctor7(
         GraphicBuffer* self, uint32_t width, uint32_t height, int32_t format,
         uint32_t usage, uint32_t stride, native_handle_t* handle, bool keepOwnership) {
     new (self) GraphicBuffer(width, height, static_cast<PixelFormat>(format),
