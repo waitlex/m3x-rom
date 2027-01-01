@@ -183,6 +183,8 @@ TARGET_LD_SHIM_LIBS := \
 	/system/vendor/lib64/hw/gralloc.mt6757.so|libutilscallstack.so \
 	/system/lib/hw/hwcomposer.mt6757.so|libutilscallstack.so \
 	/system/lib64/hw/hwcomposer.mt6757.so|libutilscallstack.so \
+	/system/lib/hw/hwcomposer.mt6757.so|libshim_hwc_gfx.so \
+	/system/lib64/hw/hwcomposer.mt6757.so|libshim_hwc_gfx.so \
 	/system/lib/libaudioflinger.so|libshim_audio_accumulate.so \
 	/system/lib64/libaudioflinger.so|libshim_audio_accumulate.so
 

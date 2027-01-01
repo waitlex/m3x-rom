@@ -104,3 +104,22 @@ LOCAL_MODULE := libshim_audio_accumulate
 LOCAL_CFLAGS := -O2
 LOCAL_MULTILIB := both
 include $(BUILD_SHARED_LIBRARY)
+
+# Flyme Android 6 hwcomposer.mt6757.so blob (32+64) expects pre-Android-10
+# libui/libgui entry points (GraphicBuffer::lock/lockAsync, GraphicBufferMapper::lock,
+# Fence ctor/dtor, BufferQueue::createBufferQueue 3-arg overload).
+# Installed on /system so the blob's own namespace can load it via LD_SHIM_LIBS.
+include $(CLEAR_VARS)
+
+LOCAL_SRC_FILES := \
+    hwc_gfx/hwc_gfx.c
+
+LOCAL_SHARED_LIBRARIES := \
+    libdl \
+    liblog
+
+LOCAL_MODULE := libshim_hwc_gfx
+
+LOCAL_CFLAGS := -O2 -Wno-unused-parameter
+LOCAL_MULTILIB := both
+include $(BUILD_SHARED_LIBRARY)

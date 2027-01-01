@@ -242,7 +242,8 @@ PRODUCT_PACKAGES += \
     libshim_program_binary \
     libshim_fake_log_print \
     libshim_sensor_log_message \
-    libshim_audio_accumulate
+    libshim_audio_accumulate \
+    libshim_hwc_gfx
 
 # ------------------------------------------------------------------------------
 # Framework permissions

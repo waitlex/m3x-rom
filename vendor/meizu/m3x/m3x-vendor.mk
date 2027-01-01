@@ -359,7 +359,6 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/lib/libhwm.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libhwm.so \
     vendor/meizu/m3x/proprietary/lib/libimageio.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libimageio.so \
     vendor/meizu/m3x/proprietary/lib/libimageio_plat_drv.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libimageio_plat_drv.so \
-    vendor/meizu/m3x/proprietary/lib/libion.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libion.so \
     vendor/meizu/m3x/proprietary/lib/libion_mtk.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libion_mtk.so \
     vendor/meizu/m3x/proprietary/lib/libja3m.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libja3m.so \
     vendor/meizu/m3x/proprietary/lib/libjni_pq.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libjni_pq.so \
@@ -419,7 +418,6 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/lib/libteeclientjni.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libteeclientjni.so \
     vendor/meizu/m3x/proprietary/lib/libthermalalgo.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libthermalalgo.so \
     vendor/meizu/m3x/proprietary/lib/libtimestretch.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libtimestretch.so \
-    vendor/meizu/m3x/proprietary/lib/libtinyalsa.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libtinyalsa.so \
     vendor/meizu/m3x/proprietary/lib/libtinycompress.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libtinycompress.so \
     vendor/meizu/m3x/proprietary/lib/libtinyxml.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libtinyxml.so \
     vendor/meizu/m3x/proprietary/lib/libtouchfilter.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libtouchfilter.so \
@@ -576,7 +574,6 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/lib64/libhwm.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libhwm.so \
     vendor/meizu/m3x/proprietary/lib64/libimageio.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libimageio.so \
     vendor/meizu/m3x/proprietary/lib64/libimageio_plat_drv.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libimageio_plat_drv.so \
-    vendor/meizu/m3x/proprietary/lib64/libion.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libion.so \
     vendor/meizu/m3x/proprietary/lib64/libion_mtk.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libion_mtk.so \
     vendor/meizu/m3x/proprietary/lib64/libipsec_ims_shr.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libipsec_ims_shr.so \
     vendor/meizu/m3x/proprietary/lib64/libja3m.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libja3m.so \
@@ -630,7 +627,6 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/lib64/libstagefrighthw.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libstagefrighthw.so \
     vendor/meizu/m3x/proprietary/lib64/libteeclientjni.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libteeclientjni.so \
     vendor/meizu/m3x/proprietary/lib64/libterservice.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libterservice.so \
-    vendor/meizu/m3x/proprietary/lib64/libtinyalsa.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libtinyalsa.so \
     vendor/meizu/m3x/proprietary/lib64/libtinycompress.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libtinycompress.so \
     vendor/meizu/m3x/proprietary/lib64/libtinyxml.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libtinyxml.so \
     vendor/meizu/m3x/proprietary/lib64/libtouchfilter.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libtouchfilter.so \
@@ -679,3 +675,80 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/bin/volte_ua:$(TARGET_COPY_OUT_SYSTEM)/bin/volte_ua \
     vendor/meizu/m3x/proprietary/lib/libvoltecompat32.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libvoltecompat32.so \
     vendor/meizu/m3x/proprietary/lib/libm3ximcbhook.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libm3ximcbhook.so
+
+# Restored stock libraries exposed as missing by ci59 boot (audio/camera/RILD/VT/ffmpeg)
+PRODUCT_COPY_FILES += \
+    vendor/meizu/m3x/proprietary/lib/libLLVM.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libLLVM.so \
+    vendor/meizu/m3x/proprietary/lib/libOpenCLIcd.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libOpenCLIcd.so \
+    vendor/meizu/m3x/proprietary/lib/libSonyIMX386PdafLibrary.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libSonyIMX386PdafLibrary.so \
+    vendor/meizu/m3x/proprietary/lib/libaal.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libaal.so \
+    vendor/meizu/m3x/proprietary/lib/libavcodec.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libavcodec.so \
+    vendor/meizu/m3x/proprietary/lib/libavutil.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libavutil.so \
+    vendor/meizu/m3x/proprietary/lib/libcam.feature.ot.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libcam.feature.ot.so \
+    vendor/meizu/m3x/proprietary/lib/libcam.feature_utils.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libcam.feature_utils.so \
+    vendor/meizu/m3x/proprietary/lib/libcam.featureio.pipe.panorama.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libcam.featureio.pipe.panorama.so \
+    vendor/meizu/m3x/proprietary/lib/libcam.featureio.pipe.utility.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libcam.featureio.pipe.utility.so \
+    vendor/meizu/m3x/proprietary/lib/libcam.lcs.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libcam.lcs.so \
+    vendor/meizu/m3x/proprietary/lib/libcam.legacypipeline.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libcam.legacypipeline.so \
+    vendor/meizu/m3x/proprietary/lib/libcam.vhdr.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libcam.vhdr.so \
+    vendor/meizu/m3x/proprietary/lib/libeffecthal.base.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libeffecthal.base.so \
+    vendor/meizu/m3x/proprietary/lib/libeffecthal.cfb.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libeffecthal.cfb.so \
+    vendor/meizu/m3x/proprietary/lib/libeffecthal.jpg.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libeffecthal.jpg.so \
+    vendor/meizu/m3x/proprietary/lib/libfeature.face.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libfeature.face.so \
+    vendor/meizu/m3x/proprietary/lib/libfeature_cfb.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libfeature_cfb.so \
+    vendor/meizu/m3x/proprietary/lib/libfeature_eis.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libfeature_eis.so \
+    vendor/meizu/m3x/proprietary/lib/libfeature_vfb.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libfeature_vfb.so \
+    vendor/meizu/m3x/proprietary/lib/libffmpeg_utils.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libffmpeg_utils.so \
+    vendor/meizu/m3x/proprietary/lib/libgoodixfingerprintd_binder.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libgoodixfingerprintd_binder.so \
+    vendor/meizu/m3x/proprietary/lib/libimageio_plat_pipe.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libimageio_plat_pipe.so \
+    vendor/meizu/m3x/proprietary/lib/libimsma.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libimsma.so \
+    vendor/meizu/m3x/proprietary/lib/libimsma_rtp.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libimsma_rtp.so \
+    vendor/meizu/m3x/proprietary/lib/libmal.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libmal.so \
+    vendor/meizu/m3x/proprietary/lib/libmfllcore.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libmfllcore.so \
+    vendor/meizu/m3x/proprietary/lib/libskia.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libskia.so \
+    vendor/meizu/m3x/proprietary/lib/libsoftkeymaster.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libsoftkeymaster.so \
+    vendor/meizu/m3x/proprietary/lib/libsource.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libsource.so \
+    vendor/meizu/m3x/proprietary/lib/libsuspend.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libsuspend.so \
+    vendor/meizu/m3x/proprietary/lib/libswresample.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libswresample.so \
+    vendor/meizu/m3x/proprietary/lib/libswscale.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libswscale.so \
+    vendor/meizu/m3x/proprietary/lib/libtaglib.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libtaglib.so \
+    vendor/meizu/m3x/proprietary/lib/libtfa9911_interface.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libtfa9911_interface.so \
+    vendor/meizu/m3x/proprietary/lib/libvt_avsync.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libvt_avsync.so \
+    vendor/meizu/m3x/proprietary/lib/libvt_socketbind.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libvt_socketbind.so \
+    vendor/meizu/m3x/proprietary/lib/libvtmal.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libvtmal.so \
+    vendor/meizu/m3x/proprietary/lib64/libLLVM.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libLLVM.so \
+    vendor/meizu/m3x/proprietary/lib64/libOpenCLIcd.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libOpenCLIcd.so \
+    vendor/meizu/m3x/proprietary/lib64/libSonyIMX386PdafLibrary.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libSonyIMX386PdafLibrary.so \
+    vendor/meizu/m3x/proprietary/lib64/libaal.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libaal.so \
+    vendor/meizu/m3x/proprietary/lib64/libavcodec.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libavcodec.so \
+    vendor/meizu/m3x/proprietary/lib64/libavutil.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libavutil.so \
+    vendor/meizu/m3x/proprietary/lib64/libcam.feature.ot.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libcam.feature.ot.so \
+    vendor/meizu/m3x/proprietary/lib64/libcam.feature_utils.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libcam.feature_utils.so \
+    vendor/meizu/m3x/proprietary/lib64/libcam.featureio.pipe.panorama.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libcam.featureio.pipe.panorama.so \
+    vendor/meizu/m3x/proprietary/lib64/libcam.featureio.pipe.utility.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libcam.featureio.pipe.utility.so \
+    vendor/meizu/m3x/proprietary/lib64/libcam.lcs.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libcam.lcs.so \
+    vendor/meizu/m3x/proprietary/lib64/libcam.legacypipeline.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libcam.legacypipeline.so \
+    vendor/meizu/m3x/proprietary/lib64/libcam.vhdr.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libcam.vhdr.so \
+    vendor/meizu/m3x/proprietary/lib64/libeffecthal.base.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libeffecthal.base.so \
+    vendor/meizu/m3x/proprietary/lib64/libeffecthal.cfb.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libeffecthal.cfb.so \
+    vendor/meizu/m3x/proprietary/lib64/libeffecthal.jpg.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libeffecthal.jpg.so \
+    vendor/meizu/m3x/proprietary/lib64/libfeature.face.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libfeature.face.so \
+    vendor/meizu/m3x/proprietary/lib64/libfeature_cfb.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libfeature_cfb.so \
+    vendor/meizu/m3x/proprietary/lib64/libfeature_eis.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libfeature_eis.so \
+    vendor/meizu/m3x/proprietary/lib64/libfeature_vfb.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libfeature_vfb.so \
+    vendor/meizu/m3x/proprietary/lib64/libffmpeg_utils.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libffmpeg_utils.so \
+    vendor/meizu/m3x/proprietary/lib64/libgoodixfingerprintd_binder.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libgoodixfingerprintd_binder.so \
+    vendor/meizu/m3x/proprietary/lib64/libimageio_plat_pipe.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libimageio_plat_pipe.so \
+    vendor/meizu/m3x/proprietary/lib64/libimsma.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libimsma.so \
+    vendor/meizu/m3x/proprietary/lib64/libimsma_rtp.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libimsma_rtp.so \
+    vendor/meizu/m3x/proprietary/lib64/libmal.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libmal.so \
+    vendor/meizu/m3x/proprietary/lib64/libmfllcore.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libmfllcore.so \
+    vendor/meizu/m3x/proprietary/lib64/libskia.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libskia.so \
+    vendor/meizu/m3x/proprietary/lib64/libsoftkeymaster.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libsoftkeymaster.so \
+    vendor/meizu/m3x/proprietary/lib64/libsource.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libsource.so \
+    vendor/meizu/m3x/proprietary/lib64/libsuspend.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libsuspend.so \
+    vendor/meizu/m3x/proprietary/lib64/libswresample.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libswresample.so \
+    vendor/meizu/m3x/proprietary/lib64/libswscale.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libswscale.so \
+    vendor/meizu/m3x/proprietary/lib64/libtaglib.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libtaglib.so \
+    vendor/meizu/m3x/proprietary/lib64/libtfa9911_interface.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libtfa9911_interface.so \
+    vendor/meizu/m3x/proprietary/lib64/libvt_avsync.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libvt_avsync.so
