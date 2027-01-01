@@ -136,6 +136,9 @@ lib/libMtkOmxMp3Dec.so
 lib/libMtkOmxRawDec.so
 lib/libMtkOmxVdecEx.so
 lib/libClearMotionFW.so
+lib/libcam.hal3a.v3.lsctbl.so
+lib/libmdfx.so
+lib/libratconfig.so
 lib/librrc.so
 lib/libm3xfence.so
 lib/libmtkshim_gfx.so
@@ -170,7 +173,6 @@ lib/libaudiopolicyservice.so
 lib/libaudioresampler.so
 lib/libaudiosetting.so
 lib/libaudiospdif.so
-lib/libaudioutils.so
 lib/libbessound_hd_mtk.so
 lib/libbessurround_mtk.so
 lib/libblisrc.so
@@ -248,6 +250,7 @@ lib/libem_wifi_jni.so
 lib/libfeatureio.featurefactory.so
 lib/libfgauge.so
 lib/libfile_op.so
+lib/libfposervice.so
 lib/libfusion.so
 lib/libgas.so
 lib/libged.so
@@ -297,7 +300,6 @@ lib/libmtkshifter.so
 lib/libmtksqlite3_android.so
 lib/libmtksqlite3_custom.so
 lib/libnativecheck-jni.so
-lib/libnetutils.so
 lib/libnvram.so
 lib/libnvram_daemon_callback.so
 lib/libnvram_platform.so
@@ -401,7 +403,6 @@ lib64/libaudiopolicymanager.so
 lib64/libaudiopolicymanagerdefault.so
 lib64/libaudiopolicyservice.so
 lib64/libaudiosetting.so
-lib64/libaudioutils.so
 lib64/libbessound_hd_mtk.so
 lib64/libblisrc.so
 lib64/libblisrc32.so
@@ -422,6 +423,7 @@ lib64/libcam.device3.so
 lib64/libcam.exif.so
 lib64/libcam.exif.v3.so
 lib64/libcam.hal3a.v3.dng.so
+lib64/libcam.hal3a.v3.lsctbl.so
 lib64/libcam.hal3a.v3.nvram.so
 lib64/libcam.hal3a.v3.so
 lib64/libcam.halsensor.so
@@ -472,6 +474,7 @@ lib64/libem_usb_jni.so
 lib64/libem_wifi_jni.so
 lib64/libfeatureio.featurefactory.so
 lib64/libfile_op.so
+lib64/libfposervice.so
 lib64/libgas.so
 lib64/libged.so
 lib64/libgpu_aux.so
@@ -488,6 +491,7 @@ lib64/libja3m.so
 lib64/libjni_pq.so
 lib64/libm4u.so
 lib64/libmatv_cust.so
+lib64/libmdfx.so
 lib64/libmdloggerrecycle.so
 lib64/libmediatek_exceptionlog.so
 lib64/libmeizucamera.so
@@ -512,7 +516,6 @@ lib64/libmtkshifter.so
 lib64/libmtksqlite3_android.so
 lib64/libmtksqlite3_custom.so
 lib64/libnativecheck-jni.so
-lib64/libnetutils.so
 lib64/libnfc_ndef.so
 lib64/libnvram.so
 lib64/libnvram_daemon_callback.so
@@ -523,6 +526,7 @@ lib64/libperfservice.so
 lib64/libperfservicenative.so
 lib64/libpq_prot.so
 lib64/libpqservice.so
+lib64/libratconfig.so
 lib64/librender_engine.so
 lib64/librilmtk.so
 lib64/librilmtkmd2.so

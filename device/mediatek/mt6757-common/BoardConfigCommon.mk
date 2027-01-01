@@ -178,7 +178,13 @@ TARGET_LD_SHIM_LIBS := \
 	/vendor/lib/libion_ulit.so|libutilscallstack.so \
 	/vendor/lib64/libion_ulit.so|libutilscallstack.so \
 	/vendor/lib/hw/hwcomposer.mt6757.so|libutilscallstack.so \
-	/vendor/lib64/hw/hwcomposer.mt6757.so|libutilscallstack.so
+	/vendor/lib64/hw/hwcomposer.mt6757.so|libutilscallstack.so \
+	/system/vendor/lib/hw/gralloc.mt6757.so|libutilscallstack.so \
+	/system/vendor/lib64/hw/gralloc.mt6757.so|libutilscallstack.so \
+	/system/lib/hw/hwcomposer.mt6757.so|libutilscallstack.so \
+	/system/lib64/hw/hwcomposer.mt6757.so|libutilscallstack.so \
+	/system/lib/libaudioflinger.so|libshim_audio_accumulate.so \
+	/system/lib64/libaudioflinger.so|libshim_audio_accumulate.so
 
 # FS Gen
 TARGET_FS_CONFIG_GEN := \

@@ -90,3 +90,17 @@ LOCAL_MODULE := libshim_fake_log_print
 LOCAL_CFLAGS := -O3 -Wno-unused-variable -Wno-unused-parameter
 LOCAL_PROPRIETARY_MODULE := true
 include $(BUILD_SHARED_LIBRARY)
+
+# LineageOS 17.1 libaudioflinger references accumulate_float() which is not
+# exported by the audio_utils library in this tree; provide it via LD_SHIM_LIBS.
+# System partition: audioserver is a system process and cannot load /vendor libs.
+include $(CLEAR_VARS)
+
+LOCAL_SRC_FILES := \
+    audio_accumulate/audio_accumulate.cpp
+
+LOCAL_MODULE := libshim_audio_accumulate
+
+LOCAL_CFLAGS := -O2
+LOCAL_MULTILIB := both
+include $(BUILD_SHARED_LIBRARY)

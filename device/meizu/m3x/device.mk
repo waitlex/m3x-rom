@@ -78,7 +78,8 @@ PRODUCT_PACKAGES += \
 # the panel stuck at a very low level (see README 2027-01-01 root-cause note).
 # ------------------------------------------------------------------------------
 PRODUCT_PACKAGES += \
-    android.hardware.light@2.0-service
+    android.hardware.light@2.0-service \
+    android.hardware.light@2.0-impl
 
 # ------------------------------------------------------------------------------
 # Audio (AOSP audio@2.0 HIDL wrapper + MTK legacy audio.primary.mt6757.so blob)
@@ -240,7 +241,8 @@ PRODUCT_COPY_FILES += \
 PRODUCT_PACKAGES += \
     libshim_program_binary \
     libshim_fake_log_print \
-    libshim_sensor_log_message
+    libshim_sensor_log_message \
+    libshim_audio_accumulate
 
 # ------------------------------------------------------------------------------
 # Framework permissions

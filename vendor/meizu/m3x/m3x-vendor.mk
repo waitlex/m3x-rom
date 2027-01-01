@@ -239,6 +239,9 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/lib/libMtkOmxRawDec.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libMtkOmxRawDec.so \
     vendor/meizu/m3x/proprietary/lib/libMtkOmxVdecEx.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libMtkOmxVdecEx.so \
     vendor/meizu/m3x/proprietary/lib/libClearMotionFW.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libClearMotionFW.so \
+    vendor/meizu/m3x/proprietary/lib/libcam.hal3a.v3.lsctbl.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libcam.hal3a.v3.lsctbl.so \
+    vendor/meizu/m3x/proprietary/lib/libmdfx.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libmdfx.so \
+    vendor/meizu/m3x/proprietary/lib/libratconfig.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libratconfig.so \
     vendor/meizu/m3x/proprietary/lib/librrc.so:$(TARGET_COPY_OUT_SYSTEM)/lib/librrc.so \
     vendor/meizu/m3x/proprietary/lib/libm3xfence.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libm3xfence.so \
     vendor/meizu/m3x/proprietary/lib/libmtkshim_gfx.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libmtkshim_gfx.so \
@@ -268,7 +271,6 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/lib/libaudioresampler.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libaudioresampler.so \
     vendor/meizu/m3x/proprietary/lib/libaudiosetting.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libaudiosetting.so \
     vendor/meizu/m3x/proprietary/lib/libaudiospdif.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libaudiospdif.so \
-    vendor/meizu/m3x/proprietary/lib/libaudioutils.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libaudioutils.so \
     vendor/meizu/m3x/proprietary/lib/libbessound_hd_mtk.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libbessound_hd_mtk.so \
     vendor/meizu/m3x/proprietary/lib/libbessurround_mtk.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libbessurround_mtk.so \
     vendor/meizu/m3x/proprietary/lib/libblisrc.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libblisrc.so \
@@ -346,6 +348,7 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/lib/libfeatureio.featurefactory.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libfeatureio.featurefactory.so \
     vendor/meizu/m3x/proprietary/lib/libfgauge.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libfgauge.so \
     vendor/meizu/m3x/proprietary/lib/libfile_op.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libfile_op.so \
+    vendor/meizu/m3x/proprietary/lib/libfposervice.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libfposervice.so \
     vendor/meizu/m3x/proprietary/lib/libfusion.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libfusion.so \
     vendor/meizu/m3x/proprietary/lib/libgas.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libgas.so \
     vendor/meizu/m3x/proprietary/lib/libged.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libged.so \
@@ -395,7 +398,6 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/lib/libmtksqlite3_android.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libmtksqlite3_android.so \
     vendor/meizu/m3x/proprietary/lib/libmtksqlite3_custom.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libmtksqlite3_custom.so \
     vendor/meizu/m3x/proprietary/lib/libnativecheck-jni.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libnativecheck-jni.so \
-    vendor/meizu/m3x/proprietary/lib/libnetutils.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libnetutils.so \
     vendor/meizu/m3x/proprietary/lib/libnvram.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libnvram.so \
     vendor/meizu/m3x/proprietary/lib/libnvram_daemon_callback.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libnvram_daemon_callback.so \
     vendor/meizu/m3x/proprietary/lib/libnvram_platform.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libnvram_platform.so \
@@ -492,7 +494,6 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/lib64/libaudioeffect_jni.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libaudioeffect_jni.so \
     vendor/meizu/m3x/proprietary/lib64/libaudioinfo_jni.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libaudioinfo_jni.so \
     vendor/meizu/m3x/proprietary/lib64/libaudiosetting.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libaudiosetting.so \
-    vendor/meizu/m3x/proprietary/lib64/libaudioutils.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libaudioutils.so \
     vendor/meizu/m3x/proprietary/lib64/libbessound_hd_mtk.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libbessound_hd_mtk.so \
     vendor/meizu/m3x/proprietary/lib64/libblisrc.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libblisrc.so \
     vendor/meizu/m3x/proprietary/lib64/libblisrc32.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libblisrc32.so \
@@ -513,6 +514,7 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/lib64/libcam.exif.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libcam.exif.so \
     vendor/meizu/m3x/proprietary/lib64/libcam.exif.v3.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libcam.exif.v3.so \
     vendor/meizu/m3x/proprietary/lib64/libcam.hal3a.v3.dng.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libcam.hal3a.v3.dng.so \
+    vendor/meizu/m3x/proprietary/lib64/libcam.hal3a.v3.lsctbl.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libcam.hal3a.v3.lsctbl.so \
     vendor/meizu/m3x/proprietary/lib64/libcam.hal3a.v3.nvram.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libcam.hal3a.v3.nvram.so \
     vendor/meizu/m3x/proprietary/lib64/libcam.hal3a.v3.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libcam.hal3a.v3.so \
     vendor/meizu/m3x/proprietary/lib64/libcam.halsensor.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libcam.halsensor.so \
@@ -563,6 +565,7 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/lib64/libem_wifi_jni.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libem_wifi_jni.so \
     vendor/meizu/m3x/proprietary/lib64/libfeatureio.featurefactory.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libfeatureio.featurefactory.so \
     vendor/meizu/m3x/proprietary/lib64/libfile_op.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libfile_op.so \
+    vendor/meizu/m3x/proprietary/lib64/libfposervice.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libfposervice.so \
     vendor/meizu/m3x/proprietary/lib64/libgas.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libgas.so \
     vendor/meizu/m3x/proprietary/lib64/libged.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libged.so \
     vendor/meizu/m3x/proprietary/lib64/libgpu_aux.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libgpu_aux.so \
@@ -579,6 +582,7 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/lib64/libjni_pq.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libjni_pq.so \
     vendor/meizu/m3x/proprietary/lib64/libm4u.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libm4u.so \
     vendor/meizu/m3x/proprietary/lib64/libmatv_cust.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libmatv_cust.so \
+    vendor/meizu/m3x/proprietary/lib64/libmdfx.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libmdfx.so \
     vendor/meizu/m3x/proprietary/lib64/libmdloggerrecycle.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libmdloggerrecycle.so \
     vendor/meizu/m3x/proprietary/lib64/libmediatek_exceptionlog.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libmediatek_exceptionlog.so \
     vendor/meizu/m3x/proprietary/lib64/libmeizucamera.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libmeizucamera.so \
@@ -603,7 +607,6 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/lib64/libmtksqlite3_android.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libmtksqlite3_android.so \
     vendor/meizu/m3x/proprietary/lib64/libmtksqlite3_custom.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libmtksqlite3_custom.so \
     vendor/meizu/m3x/proprietary/lib64/libnativecheck-jni.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libnativecheck-jni.so \
-    vendor/meizu/m3x/proprietary/lib64/libnetutils.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libnetutils.so \
     vendor/meizu/m3x/proprietary/lib64/libnfc_ndef.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libnfc_ndef.so \
     vendor/meizu/m3x/proprietary/lib64/libnvram.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libnvram.so \
     vendor/meizu/m3x/proprietary/lib64/libnvram_daemon_callback.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libnvram_daemon_callback.so \
@@ -614,6 +617,7 @@ PRODUCT_COPY_FILES += \
     vendor/meizu/m3x/proprietary/lib64/libperfservicenative.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libperfservicenative.so \
     vendor/meizu/m3x/proprietary/lib64/libpq_prot.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libpq_prot.so \
     vendor/meizu/m3x/proprietary/lib64/libpqservice.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libpqservice.so \
+    vendor/meizu/m3x/proprietary/lib64/libratconfig.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/libratconfig.so \
     vendor/meizu/m3x/proprietary/lib64/librender_engine.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/librender_engine.so \
     vendor/meizu/m3x/proprietary/lib64/librilmtk.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/librilmtk.so \
     vendor/meizu/m3x/proprietary/lib64/librilmtkmd2.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/librilmtkmd2.so \
