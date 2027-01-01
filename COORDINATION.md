@@ -355,3 +355,22 @@
      设备 p29 当前 = ci59 + 前轮手工补丁 + 74 stock 库 + 本轮 6 个库 + 新 linker；**等用户重启验证**是否过 system_server/mixer_subscribe_events 与 hwcomposer。
   ④ 其余还没进 ROM 的：audio shim 的 linker 条目（整包构建会带）、camera 系列 64 位 lib 缺的 GraphicBuffer 老构造等符号（不影响开机，后处理）。
 
+
+- 开机修复会话 2027-01-01 20:40（针对 20:06 启动日志仅剩的 4 类 dlopen 缺符号 → 提交 **e7c92ba** / **4ffb7b1** / **5b6ba50**，已 push main）：
+  20:06 日志（/mnt/cache/hinoki-boot.log 段 998234-1040412）只报 4 类 cannot locate symbol，其余服务都是被 hwcomposer onrestart 连带重启的：
+  ① `_ZN7android9CallStackC1Ev` referenced by /system/lib/libcam_utils.so（camera provider 链，32 位，216 次）；
+  ② `_ZN7android13GraphicBufferC1Ejjij` referenced by /system/lib64/libui_ext.so（hwcomposer 链，71 次 → 每 ~5s 触发 hwcomposer onrestart → 杀 zygote/audioserver/SF，system_server 永远活不到开机完成）；
+  ③ `ifc_ccmni_md_cfg` referenced by /system/lib64/mtk-ril.so（ril-daemon，69 次；mtk-rilmd2 同缺 ifc_ccmni_md_cfg / ifc_set_txq_state / ifc_ipv6_trigger_rs）；
+  ④ `_ZN7android11AudioSystem24getVoiceUnlockDLInstanceEv` referenced by /system/lib/hw/audio.primary.mt6757.so（37 次，设备 linker 还没有 audio.primary 的 shim 条目 → 已建的 libshim_audio_primary 没被加载）。
+  20:06 段用闭包模型全量复核还发现：audio.primary 的依赖 libaudiocomponentengine.so 需要 CallStack 的 4 个方法（libutilscallstack 均有）→ 给 libshim_audio_primary 加 DT_NEEDED libutilscallstack；其依赖 libaudio_param_parser.so 缺 7 个 ICU `_55` 符号（A10 apex libandroidicu 有 `_android` 版）→ shim 里做 `_55`→`_android` 转发。
+  代码改动（都已进 main）：
+  - e7c92ba：① libshims/hwc_gfx 新增 hwc_gfx_gb.cpp（C++ placement new 转发 A6 的 `GraphicBuffer(uint32_t,uint32_t,PixelFormat,uint32_t)` 和 7 参含 stride/handle/keepOwnership 的旧构造到 A10 8 参 ctor，layerCount=1），hwc_gfx.c 追加 `IDumpTunnel::asInterface`（返回 0）、`SurfaceComposerClient::getBuiltInDisplay(int)`（转发 getInternalDisplayToken）、`GLConsumer::getCurrentBuffer()`（转发 getCurrentBuffer(int*)）；hwc_gfx 增 libui 依赖 + 显式 include 路径。
+    ② 新增 libshims/ril_netutils/ril_netutils.c + 模块 libshim_ril_netutils（32+64，装 /system/lib(64)）：按原厂 libnetutils.so 反汇编语义实现 ifc_ccmni_md_cfg（ioctl 0x89f1）、ifc_set_txq_state（ioctl 0x89f0）、ifc_ipv6_trigger_rs（disable_ipv6 写 1→0 再写 ra_info_flag=1）。
+    ③ audio_primary.c 追加 7 个 ICU55 转发（ucnv_open/close/convertEx/setFromUCallBack/setToUCallBack/UCNV_FROM_U_CALLBACK_STOP/UCNV_TO_U_CALLBACK_STOP，dlsym libandroidicu.so 的 _android 版），Android.mk 加 libdl。
+    ④ BoardConfigCommon TARGET_LD_SHIM_LIBS 追加 libcam_utils/libcam.common.meizu/libvfb_render/libmtk_mmutils→libshim_hwc_gfx，mtk-ril/mtk-rilmd2（32/64）→libshim_ril_netutils；device.mk PRODUCT_PACKAGES 加 libshim_ril_netutils。
+  - 4ffb7b1：libshim_audio_primary 加 LOCAL_SHARED_LIBRARIES libutilscallstack（解决 libaudiocomponentengine 的 CallStack C1Ev/D1Ev/update/toString）；给 hwc_gfx 补 LOCAL_C_INCLUDES。
+  - 5b6ba50：hwc_gfx_gb.cpp 两个导出函数加 default visibility（防 -fvisibility=hidden 隐藏）。
+  设备侧 linker 补丁（尚未推设备，/tmp/hwcshim2/linker{,64}，待 CI mods-15 出包一起推）：
+  - 现有设备 linker 的 1098 字节 LD_SHIM_LIBS 字符串里已核对出 9 条是死条目（目标或 shim 在设备上不存在：aalservice×2、libaal×2 缺 fake_log_print、vendor audio@2.1_vendor、audioflinger32、vendor/libnvram×2、ion_ulit×2）——只在设备手工补丁里删掉腾空间，BoardConfigCommon 里没删；
+  - 保留 gralloc32/64→utilscallstack、audioflinger64→audio_accumulate、mali32/64→utilscallstack、hwcomposer32/64→hwc_gfx，新增 audio.primary32/64→libshim_audio_primary、libcam_utils32/64→libshim_hwc_gfx、mtk-ril32/64 与 mtk-rilmd2 32/64→libshim_ril_netutils，共 15 条 828 字节 + 270 个 `:` 空段补足 1098（A10 linker parse_LD_SHIM_LIBS 会跳过非两段项）；新 linker md5 3a69bcb85a5bdaf445e2695cd9f66a66、linker64 md5 2f091d7049e6aa5e809d82346d1667cc。
+  → 其他会话：不要回退 e7c92ba/4ffb7b1/5b6ba50；若之后合并整包重出 linker，BoardConfigCommon 已含全部条目，无需再手工改 linker。
