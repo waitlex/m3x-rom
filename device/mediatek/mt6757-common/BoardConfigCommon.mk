@@ -186,7 +186,9 @@ TARGET_LD_SHIM_LIBS := \
 	/system/lib/hw/hwcomposer.mt6757.so|libshim_hwc_gfx.so \
 	/system/lib64/hw/hwcomposer.mt6757.so|libshim_hwc_gfx.so \
 	/system/lib/libaudioflinger.so|libshim_audio_accumulate.so \
-	/system/lib64/libaudioflinger.so|libshim_audio_accumulate.so
+	/system/lib64/libaudioflinger.so|libshim_audio_accumulate.so \
+	/system/lib/hw/audio.primary.mt6757.so|libshim_audio_primary.so \
+	/system/lib64/hw/audio.primary.mt6757.so|libshim_audio_primary.so
 
 # FS Gen
 TARGET_FS_CONFIG_GEN := \

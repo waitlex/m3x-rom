@@ -124,3 +124,17 @@ LOCAL_MODULE := libshim_hwc_gfx
 LOCAL_CFLAGS := -O2 -Wno-unused-parameter
 LOCAL_MULTILIB := both
 include $(BUILD_SHARED_LIBRARY)
+
+# Flyme Android 6 audio.primary.mt6757.so blob (32+64) references AudioSystem
+# voice-unlock helpers removed in Android 10; provide inert stubs so the HAL
+# can be loaded eagerly by audioserver.
+include $(CLEAR_VARS)
+
+LOCAL_SRC_FILES := \
+    audio_primary/audio_primary.c
+
+LOCAL_MODULE := libshim_audio_primary
+
+LOCAL_CFLAGS := -O2 -Wno-unused-parameter
+LOCAL_MULTILIB := both
+include $(BUILD_SHARED_LIBRARY)
