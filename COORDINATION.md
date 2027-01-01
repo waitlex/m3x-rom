@@ -272,3 +272,11 @@
   ② 但 attempt 1 在 23:34Z 编到 91%（89045/96980）后 GitHub 托管 runner 失联（check-run 注解：The hosted runner lost communication with the server），
   00:41:32Z job 报 failure，日志无任何编译错误——是 runner 基础设施问题，不是代码问题。
   ③ 已通过 API 重跑（attempt 2，新 job 164326984159，01:13:19Z 开始），等待结果；产物仍是 artifact `lineage-17.1-m3x` / release `ci-<run_number>`。
+
+- 整包构建会话 13:45（2027-01-01）**成功**：run **53030152015** attempt 2（同一提交 351d3fa）全部步骤 success。
+  ① Build 步骤 01:29:22Z→05:21:59Z（`#### build completed successfully (03:52:25 (hh:mm:ss)) ####`），
+  `Package Complete: out/target/product/m3x/lineage-17.1-20270101-UNOFFICIAL-m3x.zip`；
+  ② artifact `lineage-17.1-m3x`（652,418,404 B，id 18383371888，2027-04-01 过期）+ `m3x-images`（25,037,278 B，id 18383218777）；release `ci-59` 已发（m3x-rebuilt-libs.tar.gz）；
+  ③ 已核验 m3x-images 内 boot.img / recovery.img 的内核段 = 7,648,876 B、md5 `8d0686fab574e2946cbdc91d589d343e`，与 `device/meizu/m3x/prebuilt/Image.gz-dtb`（kernel-318 e12535b / kernel-out e9e728a）逐字节一致 → 新整包确实带最新内核（充电 i2c3、触控、m3b/mBack、TEEI、音量加、KEY_HOME、性能）。
+  ④ 整包 zip 正在下载到本地 `dist/lineage-17.1-m3x-20270101-ci59.zip`（GitHub 下载慢，分段续传）。
+  ⑤ attempt 1 的 runner 失联（91%）属 GitHub 托管机偶发，重跑即过；代码无需再改。main = ad5c938（含 351d3fa、4be733d、2da15c4、10c1f53）。
