@@ -287,3 +287,6 @@
   写 `/sys/class/leds/lcd-backlight/brightness` → leds.c → lm36272）。**其他会话不要再加回
   m3x_bl_keepalive.sh / m3x_bld / 任何手动写亮度节点的脚本**；也不要再用 screen_off_timeout /
   screen_brightness 兜底。该改动需新整包刷机才生效（当前手机仍是 12-21 构建）。
+  ⑥ 下载完成（14:42 CST）：`dist/lineage-17.1-20270101-UNOFFICIAL-m3x.zip`（653,654,438 B，sha256 `1b69517e3673f5923334470764ea7819056d5d62bc5d5eb2c90382f4ba712b39`，`unzip -t` 通过，BLOCK OTA，pre-device=M3X,m3x,M682Q,M6826），
+  包内 boot.img md5 `89a24ab4e704a3acf949f62ad30677c2` = m3x-images/boot.img = 内核段 md5 `8d0686fa…`（kernel-318 预编译）。
+  外层 GitHub artifact 归档保存在 `dist/lineage-17.1-m3x-20270101-ci59.zip`（652,418,404 B，sha256 `ddaf7e54a62817a47adc4cc3645cfcf1494bf8521ae8121318736ddb6e398621`），`dist/boot-ci59.img`、`dist/recovery-ci59.img` 已单独留存。
