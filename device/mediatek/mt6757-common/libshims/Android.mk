@@ -115,6 +115,11 @@ LOCAL_SRC_FILES := \
     hwc_gfx/hwc_gfx.c \
     hwc_gfx/hwc_gfx_gb.cpp
 
+LOCAL_C_INCLUDES := \
+    frameworks/native/libs/ui/include \
+    system/core/libcutils/include \
+    system/core/libnativebase/include
+
 LOCAL_SHARED_LIBRARIES := \
     libdl \
     liblog \
@@ -136,7 +141,8 @@ LOCAL_SRC_FILES := \
     audio_primary/audio_primary.c
 
 LOCAL_SHARED_LIBRARIES := \
-    libdl
+    libdl \
+    libutilscallstack
 
 LOCAL_MODULE := libshim_audio_primary
 
