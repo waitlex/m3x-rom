@@ -323,3 +323,21 @@
   也不要再把 libaudioutils.so、libnetutils.so 的 vendor blob 加回 proprietary-files.txt（会再次盖掉 AOSP 版）。
   另：为抢先验证，已 dispatch 单模块构建 run 53119800410（libaudioutils libnetutils android.hardware.light@2.0-impl libshim_audio_accumulate）。
   待验证：整包 53119691085（~21:30 CST 完）刷机看是否过 zygote/SF、light HAL 注册、audioserver/netd/rild/mtkmal。
+
+- 开机修复会话 2027-01-01 18:10（b9d88e9 记录 + 手工补丁 e875084/b9d88e9 后仍卡 logo，定位到第二批阻断点 → 提交 **416ecaa**）：
+  b9d88e9（radio LD_PRELOAD 缺失库 libvia_sockenv 32 / libradstub 64 / libril_sockenv 64）已 push main，触发整包 run 53120229700。
+  设备 p29 手工打到 e875084+b9d88e9 后重启：audioserver/APM 起来、zygote 起，但 system_server 崩溃循环 148 次：
+  `UnsatisfiedLinkError: dlopen failed: cannot locate symbol "mixer_subscribe_events" referenced by "/system/lib64/libandroid_servers.so"` → FATAL EXCEPTION IN SYSTEM PROCESS（仍卡 logo 的直接原因）。
+  同窗口其余阻断：hwcomposer 缺 GraphicBuffer::lock/lockAsync、GraphicBufferMapper::lock(4参)、Fence()/~Fence()、BufferQueue::createBufferQueue(3参)；
+  mediaserver 循环 `cannot locate symbol "ion_is_legacy" referenced by /system/lib/libcodec2_vndk.so`；audio.primary 缺 libtfa9911_interface；RILD 缺 libmal；
+  camera 缺 libSonyIMX386PdafLibrary；另有 memtrack/mBack 等非阻断报错。
+  → 提交 **416ecaa**（已 push main，整包 run **53131549524**；ci-modules run **53131557418** 构建 libtinyalsa libion libshim_hwc_gfx）：
+  ① 去掉 blob 对 libtinyalsa.so、libion.so（32/64）的覆盖（proprietary-files.txt + m3x-vendor.mk），改回 AOSP 版：AOSP tinyalsa 有 mixer_subscribe_events/wait_event/consume_event；AOSP libion 有 ion_is_legacy 等全套。
+  ② 新增 `libshim_hwc_gfx`（libshims/hwc_gfx/hwc_gfx.c，LOCAL_MULTILIB both，装 /system/lib(64)，无 PROPRIETARY_MODULE），
+     提供 Flyme A6 hwcomposer.mt6757.so 需要的 6 个旧 libui/libgui 符号（dlsym 转发到 A10 重载；Fence ctor 走 Fence(int)-1、dtor 复刻 close(fd)）；
+     BoardConfigCommon TARGET_LD_SHIM_LIBS 追加 `/system/lib{,64}/hw/hwcomposer.mt6757.so|libshim_hwc_gfx.so`（同路径多条 shim 在 A10 linker 里全部生效，
+     已核对 Lineage-17.1 linker.cpp shim_matching_pairs/for_each_matching_shim）；device.mk PRODUCT_PACKAGES 加 libshim_hwc_gfx。
+  ③ 从 stock_system.img 恢复 74 个 ci59 缺失的 stock 库（libSonyIMX386PdafLibrary、libtfa9911_interface、libmal、camera feature 系列、
+     libimsma*/libvt*、ffmpeg、libskia/libLLVM/libOpenCLIcd、libaal/libsoftkeymaster/libgoodixfingerprintd_binder 等）进 vendor/proprietary + proprietary-files.txt + m3x-vendor.mk。
+  → 其他会话：不要回退 416ecaa，也不要把 libtinyalsa.so / libion.so 的 vendor blob 加回（会再次盖掉 AOSP 版）。
+  设备侧 p29 已手工推入 74 个库；待 ci-modules 53131557418 出包后推 libtinyalsa/libion/libshim_hwc_gfx 再重启验证。
