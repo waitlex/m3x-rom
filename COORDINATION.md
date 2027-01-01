@@ -2,7 +2,7 @@
 
 > 项目「魅蓝x」下同时有多个会话在修**同一台**手机（adb 序列号 `M92QACPTWY3CB`、`M3X / m3x`）。
 > 会话之间**没有**可以互发消息的工具，所以这份文件就是公告板：**开工前先读一遍，收工前补一行。**
-> 最后更新：2027-01-02 00:10（项目记忆与文档整理；main=6f4fdea / 代码 3b3b294；设备 recovery 等待用户手动重启，见 §4 末）
+> 最后更新：2027-01-02 00:10（项目记忆与文档整理；main=3e4cf87（文档）/ 代码 3b3b294；设备 recovery 等待用户手动重启，见 §4 末）
 
 ## 1. 谁在做什么（2027-01-02 00:10 快照）
 
@@ -417,5 +417,5 @@
   待重新连接后从日志第 1268145 行起核对 system_server Watchdog / camera `__pthread_gettid` 是否消失。
   **规则更新（所有人必读）**：§2 第 4 条已改：禁止 `echo 100000 > /proc/hps/down_times` 与强制 online（越界写内存 + 曾引发连续重启，k351 已修默认值/clamp）；
   §2 第 5 条改为 p29 写入规范（运行态 remount 仅 page cache；持久改动走 recovery 挂 p29；eMMC WP 复位需 `cat /proc/msdc_debug`）。
-  项目记忆 `.workbuddy/memory/2026-12-24.md` … `2027-01-02.md` 已补齐，README 顶部状态与 01-01 14:52 后全部开机修复记录已同步。
+  项目记忆 `.workbuddy/memory/2026-12-24.md` … `2027-01-02.md` 已补齐，README 顶部状态与 01-01 14:52 后全部开机修复记录已同步（文档提交 `3e4cf87`，main HEAD；代码 HEAD 仍 `3b3b294`）。
   **下一步**：用户手动重启后看是否过 system_server/Watchdog 进入系统；若通过，重新触发整包构建（把 3b3b294 及之前全部 ROM 底层修复打进新 zip）并整体刷机；rild `RIL_Init` 问题、mBack k357 重做、p119 部署待后续会话。
