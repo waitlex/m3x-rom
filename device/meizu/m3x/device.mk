@@ -245,7 +245,8 @@ PRODUCT_PACKAGES += \
     libshim_audio_accumulate \
     libshim_hwc_gfx \
     libshim_audio_primary \
-    libshim_ril_netutils
+    libshim_ril_netutils \
+    memtrack.mt6757
 
 # ------------------------------------------------------------------------------
 # Framework permissions

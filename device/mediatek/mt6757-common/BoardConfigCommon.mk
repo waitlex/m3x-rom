@@ -200,7 +200,9 @@ TARGET_LD_SHIM_LIBS := \
 	/system/lib/mtk-ril.so|libshim_ril_netutils.so \
 	/system/lib64/mtk-ril.so|libshim_ril_netutils.so \
 	/system/lib/mtk-rilmd2.so|libshim_ril_netutils.so \
-	/system/lib64/mtk-rilmd2.so|libshim_ril_netutils.so
+	/system/lib64/mtk-rilmd2.so|libshim_ril_netutils.so \
+	/system/lib/libvcodecdrv.so|libshim_hwc_gfx.so \
+	/system/lib/libmtkjpeg.so|libshim_hwc_gfx.so
 
 # FS Gen
 TARGET_FS_CONFIG_GEN := \

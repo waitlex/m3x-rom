@@ -23,6 +23,7 @@
  */
 #include <android/log.h>
 #include <dlfcn.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <unistd.h>
 
@@ -183,4 +184,17 @@ SHIM_EXPORT void* _ZNK7android10GLConsumer16getCurrentBufferEv(void* self) {
         }
     }
     return fn(self, 0);
+}
+
+
+/* ---- bionic private __pthread_gettid (A6 @LIBC, gone in A10) ---- */
+
+/* Flyme A6 libvcodecdrv.so / libmtkjpeg.so (32-bit) reference
+ * __pthread_gettid@LIBC.  Android 10 32-bit libc only exports it as
+ * __pthread_gettid@@LIBC_PRIVATE, so the versioned lookup fails and
+ * camera.mt6757.so cannot load (camera provider crash-loops every second).
+ * An unversioned export from this shim (no DT_VERSYM) satisfies the
+ * @LIBC reference; forward to the public pthread_gettid_np(). */
+SHIM_EXPORT int32_t __pthread_gettid(pthread_t thread) {
+    return (int32_t)pthread_gettid_np(thread);
 }

@@ -28,6 +28,7 @@ ifeq ($(TARGET_DEVICE),m3x)
 # Save the root: included makefiles overwrite LOCAL_PATH with their own dir.
 MTK_COMMON_ROOT := $(LOCAL_PATH)
 include $(MTK_COMMON_ROOT)/libshims/Android.mk
+include $(MTK_COMMON_ROOT)/memtrack/Android.mk
 include $(MTK_COMMON_ROOT)/omx/Android.mk
 include $(MTK_COMMON_ROOT)/wifi_hal/Android.mk
 include $(MTK_COMMON_ROOT)/wpa_supplicant_8_lib/Android.mk
