@@ -116,7 +116,8 @@ LOCAL_SRC_FILES := \
 
 LOCAL_SHARED_LIBRARIES := \
     libdl \
-    liblog
+    liblog \
+    libutilscallstack
 
 LOCAL_MODULE := libshim_hwc_gfx
 
