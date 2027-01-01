@@ -8,13 +8,19 @@ LOCAL_SRC_FILES    := etc/fstab.mt6757
 LOCAL_MODULE_PATH  := $(TARGET_OUT_VENDOR_ETC)
 include $(BUILD_PREBUILT)
 
+# Root fstab: init.mt6757.rc does `mount_all /fstab.mt6757` (absolute path at
+# the system-as-root "/").  The boot image has no ramdisk any more (the
+# skip_initramfs cmdline boots mmcblk0p29 as root directly), so this file has
+# to live in the system image root, i.e. TARGET_ROOT_OUT -- installing it to
+# TARGET_RAMDISK_OUT (the old boot-ramdisk flow) silently dropped it and
+# mount_all failed, leaving /data and /cache unmounted and the boot stuck.
 include $(CLEAR_VARS)
 LOCAL_MODULE       := fstab.mt6757.root
 LOCAL_MODULE_STEM  := fstab.mt6757
 LOCAL_MODULE_TAGS  := optional
 LOCAL_MODULE_CLASS := ETC
 LOCAL_SRC_FILES    := etc/fstab.mt6757
-LOCAL_MODULE_PATH  := $(TARGET_RAMDISK_OUT)
+LOCAL_MODULE_PATH  := $(TARGET_ROOT_OUT)
 include $(BUILD_PREBUILT)
 
 include $(CLEAR_VARS)

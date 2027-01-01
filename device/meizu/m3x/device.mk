@@ -47,6 +47,7 @@ $(call inherit-product, frameworks/native/build/phone-xhdpi-2048-dalvik-heap.mk)
 # ------------------------------------------------------------------------------
 PRODUCT_PACKAGES += \
     fstab.mt6757 \
+    fstab.mt6757.root \
     init.m3x.rc \
     init.m3xrild.rc \
     init.rilproxy.rc \
