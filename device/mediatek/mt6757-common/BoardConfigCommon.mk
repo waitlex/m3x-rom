@@ -188,7 +188,19 @@ TARGET_LD_SHIM_LIBS := \
 	/system/lib/libaudioflinger.so|libshim_audio_accumulate.so \
 	/system/lib64/libaudioflinger.so|libshim_audio_accumulate.so \
 	/system/lib/hw/audio.primary.mt6757.so|libshim_audio_primary.so \
-	/system/lib64/hw/audio.primary.mt6757.so|libshim_audio_primary.so
+	/system/lib64/hw/audio.primary.mt6757.so|libshim_audio_primary.so \
+	/system/lib/libcam_utils.so|libshim_hwc_gfx.so \
+	/system/lib64/libcam_utils.so|libshim_hwc_gfx.so \
+	/system/lib/libcam.common.meizu.so|libshim_hwc_gfx.so \
+	/system/lib64/libcam.common.meizu.so|libshim_hwc_gfx.so \
+	/system/lib/libvfb_render.so|libshim_hwc_gfx.so \
+	/system/lib64/libvfb_render.so|libshim_hwc_gfx.so \
+	/system/lib/libmtk_mmutils.so|libshim_hwc_gfx.so \
+	/system/lib64/libmtk_mmutils.so|libshim_hwc_gfx.so \
+	/system/lib/mtk-ril.so|libshim_ril_netutils.so \
+	/system/lib64/mtk-ril.so|libshim_ril_netutils.so \
+	/system/lib/mtk-rilmd2.so|libshim_ril_netutils.so \
+	/system/lib64/mtk-rilmd2.so|libshim_ril_netutils.so
 
 # FS Gen
 TARGET_FS_CONFIG_GEN := \

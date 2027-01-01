@@ -139,3 +139,48 @@ SHIM_EXPORT void _ZN7android11BufferQueue17createBufferQueueEPNS_2spINS_22IGraph
     (void)alloc; /* allocator is created internally by A10 BufferQueue */
     fn(producer, consumer, 0); /* consumerIsSurfaceFlinger = false */
 }
+
+/* ---- android::IDumpTunnel (Flyme/MT6580-era binder hook) ---- */
+
+/* returns sp<IDumpTunnel> by value -> single pointer register.  No tunnel
+ * service exists on LineageOS 17.1, so return null. */
+SHIM_EXPORT void* _ZN7android11IDumpTunnel11asInterfaceERKNS_2spINS_7IBinderEEE(
+        const void* binder) {
+    (void)binder;
+    return 0;
+}
+
+/* ---- android::SurfaceComposerClient::getBuiltInDisplay(int) ---- */
+
+/* A6 static returning sp<IBinder>; forward to A10 getInternalDisplayToken(). */
+SHIM_EXPORT void* _ZN7android21SurfaceComposerClient17getBuiltInDisplayEi(int32_t id) {
+    (void)id;
+    typedef void* (*get_display_t)(void);
+    static get_display_t fn;
+    if (fn == 0) {
+        fn = (get_display_t)dlsym(RTLD_DEFAULT,
+                "_ZN7android21SurfaceComposerClient23getInternalDisplayTokenEv");
+        if (fn == 0) {
+            LOGE("SurfaceComposerClient::getInternalDisplayToken not found");
+            return 0;
+        }
+    }
+    return fn();
+}
+
+/* ---- android::GLConsumer::getCurrentBuffer() ---- */
+
+/* A6 two-argument-less overload; forward to A10 getCurrentBuffer(int*). */
+SHIM_EXPORT void* _ZNK7android10GLConsumer16getCurrentBufferEv(void* self) {
+    typedef void* (*get_buffer_t)(void*, int32_t*);
+    static get_buffer_t fn;
+    if (fn == 0) {
+        fn = (get_buffer_t)dlsym(RTLD_DEFAULT,
+                "_ZNK7android10GLConsumer16getCurrentBufferEPi");
+        if (fn == 0) {
+            LOGE("GLConsumer::getCurrentBuffer(int*) not found");
+            return 0;
+        }
+    }
+    return fn(self, 0);
+}

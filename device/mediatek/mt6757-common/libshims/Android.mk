@@ -112,11 +112,13 @@ include $(BUILD_SHARED_LIBRARY)
 include $(CLEAR_VARS)
 
 LOCAL_SRC_FILES := \
-    hwc_gfx/hwc_gfx.c
+    hwc_gfx/hwc_gfx.c \
+    hwc_gfx/hwc_gfx_gb.cpp
 
 LOCAL_SHARED_LIBRARIES := \
     libdl \
     liblog \
+    libui \
     libutilscallstack
 
 LOCAL_MODULE := libshim_hwc_gfx
@@ -133,7 +135,24 @@ include $(CLEAR_VARS)
 LOCAL_SRC_FILES := \
     audio_primary/audio_primary.c
 
+LOCAL_SHARED_LIBRARIES := \
+    libdl
+
 LOCAL_MODULE := libshim_audio_primary
+
+LOCAL_CFLAGS := -O2 -Wno-unused-parameter
+LOCAL_MULTILIB := both
+include $(BUILD_SHARED_LIBRARY)
+
+# Flyme Android 6 RIL blobs (mtk-ril.so / mtk-rilmd2.so) reference three MTK
+# vendor extensions of libnetutils that AOSP 10 libnetutils no longer exports.
+# Provide them in a shim and attach it with LD_SHIM_LIBS.
+include $(CLEAR_VARS)
+
+LOCAL_SRC_FILES := \
+    ril_netutils/ril_netutils.c
+
+LOCAL_MODULE := libshim_ril_netutils
 
 LOCAL_CFLAGS := -O2 -Wno-unused-parameter
 LOCAL_MULTILIB := both

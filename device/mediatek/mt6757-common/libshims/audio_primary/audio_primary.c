@@ -56,3 +56,92 @@ SHIM_EXPORT int32_t _ZN7android11AudioSystem15ReadRefFromRingEPvjS1_(
     (void)vadcControl;
     return 0;
 }
+
+/*
+ * ---- ICU 55 compatibility ----
+ *
+ * libaudio_param_parser.so (the stock audio parameter parsing library pulled
+ * in by audio.primary.mt6757.so) is linked against Android 6's ICU 55
+ * libicuuc.so and references the _55-suffixed conversion API.  LineageOS
+ * 17.1 ships ICU 63 inside the runtime APEX, reachable through the
+ * libandroidicu.so public wrapper whose exports use the _android suffix.
+ * Forward the seven symbols the blob needs.
+ */
+#include <dlfcn.h>
+
+static void* icu55_resolve(const char* name) {
+    void* sym = dlsym(RTLD_DEFAULT, name);
+    if (sym != 0) return sym;
+    void* h = dlopen("libandroidicu.so", RTLD_NOW);
+    if (h == 0) h = dlopen("libicuuc.so", RTLD_NOW);
+    if (h != 0) sym = dlsym(h, name);
+    return sym;
+}
+
+SHIM_EXPORT void* ucnv_open_55(const char* converterName, int32_t* err) {
+    typedef void* (*fn_t)(const char*, int32_t*);
+    static fn_t fn;
+    if (fn == 0) fn = (fn_t)icu55_resolve("ucnv_open_android");
+    return fn != 0 ? fn(converterName, err) : 0;
+}
+
+SHIM_EXPORT void ucnv_close_55(void* converter) {
+    typedef void (*fn_t)(void*);
+    static fn_t fn;
+    if (fn == 0) fn = (fn_t)icu55_resolve("ucnv_close_android");
+    if (fn != 0) fn(converter);
+}
+
+SHIM_EXPORT void ucnv_convertEx_55(void* targetCnv, void* sourceCnv,
+        char** target, const char* targetLimit,
+        const char** source, const char* sourceLimit,
+        void** pivotStart, void** pivotSource, void** pivotTarget,
+        const void* pivotLimit, int32_t reset, int32_t flush, int32_t* err) {
+    typedef void (*fn_t)(void*, void*, char**, const char*, const char**,
+            const char*, void**, void**, void**, const void*, int32_t,
+            int32_t, int32_t*);
+    static fn_t fn;
+    if (fn == 0) fn = (fn_t)icu55_resolve("ucnv_convertEx_android");
+    if (fn != 0) {
+        fn(targetCnv, sourceCnv, target, targetLimit, source, sourceLimit,
+           pivotStart, pivotSource, pivotTarget, pivotLimit, reset, flush, err);
+    }
+}
+
+SHIM_EXPORT void ucnv_setFromUCallBack_55(void* converter, void* newAction,
+        const void* newContext, void** oldAction, const void** oldContext,
+        int32_t* err) {
+    typedef void (*fn_t)(void*, void*, const void*, void**, const void**, int32_t*);
+    static fn_t fn;
+    if (fn == 0) fn = (fn_t)icu55_resolve("ucnv_setFromUCallBack_android");
+    if (fn != 0) fn(converter, newAction, newContext, oldAction, oldContext, err);
+}
+
+SHIM_EXPORT void ucnv_setToUCallBack_55(void* converter, void* newAction,
+        const void* newContext, void** oldAction, const void** oldContext,
+        int32_t* err) {
+    typedef void (*fn_t)(void*, void*, const void*, void**, const void**, int32_t*);
+    static fn_t fn;
+    if (fn == 0) fn = (fn_t)icu55_resolve("ucnv_setToUCallBack_android");
+    if (fn != 0) fn(converter, newAction, newContext, oldAction, oldContext, err);
+}
+
+SHIM_EXPORT void UCNV_FROM_U_CALLBACK_STOP_55(const void* context, void* fromArgs,
+        const void* codeUnits, int32_t length, int32_t codePoint,
+        int32_t reason, int32_t* err) {
+    typedef void (*fn_t)(const void*, void*, const void*, int32_t, int32_t,
+            int32_t, int32_t*);
+    static fn_t fn;
+    if (fn == 0) fn = (fn_t)icu55_resolve("UCNV_FROM_U_CALLBACK_STOP_android");
+    if (fn != 0) fn(context, fromArgs, codeUnits, length, codePoint, reason, err);
+}
+
+SHIM_EXPORT void UCNV_TO_U_CALLBACK_STOP_55(const void* context, void* toArgs,
+        const char* codeUnits, int32_t length, int32_t codePoint,
+        int32_t reason, int32_t* err) {
+    typedef void (*fn_t)(const void*, void*, const char*, int32_t, int32_t,
+            int32_t, int32_t*);
+    static fn_t fn;
+    if (fn == 0) fn = (fn_t)icu55_resolve("UCNV_TO_U_CALLBACK_STOP_android");
+    if (fn != 0) fn(context, toArgs, codeUnits, length, codePoint, reason, err);
+}

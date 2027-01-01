@@ -244,7 +244,8 @@ PRODUCT_PACKAGES += \
     libshim_sensor_log_message \
     libshim_audio_accumulate \
     libshim_hwc_gfx \
-    libshim_audio_primary
+    libshim_audio_primary \
+    libshim_ril_netutils
 
 # ------------------------------------------------------------------------------
 # Framework permissions
