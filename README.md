@@ -8,12 +8,24 @@ A LineageOS 17.1 device tree + vendor blob extraction for the Meizu M3X
 (MT6757 / Helio P20, Flyme 5.2.8.3A / Android 6.0.1), assembled by reusing the
 existing community trees and tools instead of writing anything from zero.
 
-**State: trees, blobs and build scripts are in place; the ROM has not been
-compiled or booted yet** (this Mac has no Linux/x86_64 build environment and
-52 GB free disk, AOSP 10 needs ~200 GB). Everything below marked 未验证 needs a
-first build on a Linux host / the CI workflow.
+**State (2027-01-02 00:00 CST):**
 
-## Bring-up status — 2026-12-23: boots (sys.boot_completed=1)
+- **Repo**: `main` HEAD `6f4fdea`（代码 HEAD `3b3b294`，另有文档提交 `844fc7f`/`6f4fdea`）；
+  `kernel-318` 分支 HEAD `e12535b`（含 k351 性能内核 + mBack/TEEI/Goodix + 触控 DWS 修复 + 充电 i2c-3 + 音量加 + KEY_HOME），
+  预编译内核对齐为 `device/meizu/m3x/prebuilt/Image.gz-dtb`（7,648,876 B，md5 `8d0686fab574e2946cbdc91d589d343e`，尾部 DTB `b57b8a55…`）。
+- **整包构建**: GitHub Actions 整包 workflow 已打通并带 kernel-318 预编译内核（`TARGET_PREBUILT_KERNEL` 在 `device/meizu/m3x/Android.mk` 设置，不能放回 `BoardConfig.mk`）；
+  最新成功整包为 **ci59**（run 53030152015 attempt 2，`lineage-17.1-20270101-UNOFFICIAL-m3x.zip`，已存 `dist/`，boot 内核段 md5 与 prebuilt 一致）。
+  单模块 workflow `ci-modules.yml` 按需构建并发布 `mods-<run_number>` release；最新为 **mods-16**（`3b3b294`）。
+- **设备（M92QACPTWY3CB）**: 12-21 旧构建 + 人工运行态补丁的修复集曾全部跑通（充电 i2c-3、触控、mBack/TEEI、音量加、KEY_HOME、WiFi、扬声器、LocalSend/Flutter、MTK OMX 硬解、VoLTE/IMS 注册、真实入站短信、10000 拨通/挂断/二次呼叫）。
+  ci59 干净构建首次刷机后卡开机 logo，按启动日志逐项补齐 ROM 底层（`01bbe09` → `e875084` → `b9d88e9` → `416ecaa` → `eefd59a` → `60de3ce` → `e7c92ba` → `4ffb7b1` → `5b6ba50` → `3b3b294`）；
+  2027-01-01 23:40 已把 mods-16 的 6 个文件（libshim_hwc_gfx 32/64、memtrack.mt6757 32/64、linker/linker64）推入 p29，设备停在 recovery（23:09 起）等待用户手动重启验证。
+- **当前待验证**: 重启后 system_server 是否不再被 Watchdog 60s 杀掉（memtrack stub 生效）、camera provider 是否不再报 `__pthread_gettid`；rild 仍因 `RIL_Init not defined or exported in mtk-ril.so` 退出（后续 radio/IMS 会话处理）；
+  新整包尚未重新构建/刷机，当前 p29 为 ci59 + 本仓手工补丁，p25 为旧 boot-k354 系列（新整包将自动带 kernel-318 预编译内核）。
+- **硬约束**: 所有修复必须落到 ROM 底层（源码/配置/预编译产物，随整包或 kernel-318 固化），禁止 `/data` sh 脚本/开机 hook/bind mount/备份 restore 兜底；
+  禁改 APK、禁读 `/proc/mtk_battery_cmd/current_cmd`、禁自行 reboot、电源节点只有充电会话能动、重负载串行（详见 `COORDINATION.md` §2）。
+- 详细逐日记录见 `.workbuddy/memory/YYYY-MM-DD.md`（项目根目录下，2026-12-20 起）与 `COORDINATION.md` §4。
+
+## Historical bring-up status — 2026-12-23: first boot (sys.boot_completed=1)
 
 - CI ROM build (`run 50815776966`, commit `100fac5`) + self-built 3.18.31
   kernel `boot-k318b.img` (p25) + custom initramfs (watchdog / SELinux load /
@@ -2348,3 +2360,109 @@ AFTER=b75ed14f3e7e4e738bd9d1ec8c7922c5
 - 待办：push 触发整包 CI（~4h），新整包刷机后验证：`getprop init.svc.light-hal-2-0`=running、
   `lshal | grep android.hardware.light` 有 default、拖亮度条 / 锁屏亮屏时
   `/sys/class/leds/lcd-backlight/brightness` 跟随变化、dmesg 无 `[LM36272] ... failed`。
+
+## 2027-01-01 14:52–16:51：重启后 adb 仍 offline；整包补根部 /fstab.mt6757（`01bbe09`）
+
+- 14:25 用户长按电源重启后 adb 仍 offline：USB 枚举正常（14:26:02 起稳定 `0fce/201c`，ioreg 尾部 `ff 42 01` = ADB 接口），
+  `ADB_TRACE=usb,transport adb nodaemon server` 看到 server 打开 USB 发 `[CNXN]` 后 `UsbReadMessage` 永远等不到设备回包（adbd 不回话，设备侧问题）。
+  规律：12-31 20:36、21:46（开机 6 分钟）、01-01 14:1x、14:25 反复出现，判断为 12-21 旧构建 + `/data` 脚本 cycle 风暴（每 ~3 分钟 kill phone/rild + bind 挂载）下的运行态问题；
+  已挂 watcher `/tmp/m3x_adb_recover.py` 抓 adbd/init/usb/logcat/dmesg 并部署 `/data/local/tmp/adb_wd.sh` 每 5s 记录。
+- 16:51 `01bbe09`：ci59 system image 缺根目录 `/fstab.mt6757`，`mount_all /fstab.mt6757` 失败；
+  把 fstab 同时打进 system image 根目录（`device/meizu/m3x/rootdir/Android.mk` / `device.mk`）。
+
+## 2027-01-01 17:31–18:10：ci59 首次刷机卡 logo → 第一批链接失败修复（`e875084`、`b9d88e9`、`416ecaa`）
+
+ci59 刷入 p29（并手删 `init.m3xbl.rc`/`m3x_bld`、根补 `/fstab.mt6757`）+ 旧 16M `boot-k354-merged` 后卡开机 logo。
+`/mnt/cache/hinoki-boot.log` 17:10 窗口显示干净整包构建与旧 12-21 运行态差异极大，图形/音频/网络/电话栈一整套 dlopen 链接失败：
+
+- **`e875084`（17:31，push main，整包 run 53119691085）**：
+  1) `BoardConfigCommon.mk` 的 `TARGET_LD_SHIM_LIBS` 追加 m3x 实际路径 6 条：
+     `/system/vendor/lib{,64}/hw/gralloc.mt6757.so`、`/system/vendor/lib{,64}/hw/hwcomposer.mt6757.so`→`libutilscallstack.so`；
+     `/system/lib{,64}/libaudioflinger.so`→`libshim_audio_accumulate.so`（原 `/vendor/...` 路径与 `/system/vendor/...` realpath 匹配不上）。
+  2) `libgas.so` NEEDED `libfposervice.so` 缺失 → 从 stock 补 `lib(64)/libfposervice.so` 进 vendor/proprietary + proprietary-files.txt + m3x-vendor.mk。
+  3) light@2.0 passthrough 缺 `android.hardware.light@2.0-impl.so` → `device.mk` PRODUCT_PACKAGES 补 `android.hardware.light@2.0-impl`。
+  4) audioserver 缺 `accumulate_float`（libaudioflinger 引用、AOSP libaudioutils 也不导出）→ 新增 shim
+     `device/mediatek/mt6757-common/libshims/audio_accumulate/audio_accumulate.cpp`（模块 `libshim_audio_accumulate`，装 `/system/lib(64)`）。
+  5) 删除 vendor 专有 blob 对 `libaudioutils.so`、`libnetutils.so`（32/64）的覆盖，改回 AOSP 构建版
+     （audioserver 需要 libaudioutils 的 `audio_utils_fifo_writer::write`，netd 需要 libnetutils 的 `ip_checksum_add/adjust`，blob 里都没有）。
+  6) 再补 stock blob：`lib(64)/libratconfig.so`（RILD）、`lib(64)/libcam.hal3a.v3.lsctbl.so`（camera）、`lib(64)/libmdfx.so`（mtkmal）。
+  另 dispatch 单模块 run 53119800410（libaudioutils libnetutils light@2.0-impl libshim_audio_accumulate）。
+- **`b9d88e9`（17:36，push main，整包 run 53120229700）**：radio 栈 LD_PRELOAD 缺 `libvia_sockenv`(32)、`libradstub`(64)、`libril_sockenv`(64) 三个 stock 库，补齐进 vendor + BoardConfig。
+- **`416ecaa`（19:23，push main，整包 run 53131549524；ci-modules run 53131557418 构建 libtinyalsa libion libshim_hwc_gfx）**：
+  ci59 + 前两批补丁后 audioserver/APM 起来、zygote 起，但 system_server 崩溃循环 148 次：
+  `UnsatisfiedLinkError: dlopen failed: cannot locate symbol "mixer_subscribe_events" referenced by "/system/lib64/libandroid_servers.so"` → FATAL EXCEPTION IN SYSTEM PROCESS（卡 logo 直接原因）。
+  同窗口其余阻断：hwcomposer 缺 GraphicBuffer::lock/lockAsync、GraphicBufferMapper::lock(4 参)、Fence()/~Fence()、BufferQueue::createBufferQueue(3 参)；
+  mediaserver 循环缺 `ion_is_legacy`（libcodec2_vndk.so）；audio.primary 缺 libtfa9911_interface；RILD 缺 libmal；camera 缺 libSonyIMX386PdafLibrary 等。
+  1) 去掉 vendor blob 对 `libtinyalsa.so`、`libion.so`（32/64）的覆盖，改回 AOSP 版（有 mixer_subscribe_events/wait_event/consume_event、ion_is_legacy 等全套）。
+  2) 新增 `device/mediatek/mt6757-common/libshims/hwc_gfx/`（模块 `libshim_hwc_gfx`，LOCAL_MULTILIB both，装 `/system/lib(64)`，无 PROPRIETARY_MODULE）：
+     提供 Flyme A6 hwcomposer.mt6757.so 需要的 6 个旧 libui/libgui 符号（dlsym 转发到 A10 重载；Fence ctor 走 Fence(int)-1、dtor 复刻 close(fd)）；
+     `TARGET_LD_SHIM_LIBS` 追加 `/system/lib{,64}/hw/hwcomposer.mt6757.so|libshim_hwc_gfx.so`；`device.mk` PRODUCT_PACKAGES 加包。
+  3) 从 stock_system.img 恢复 74 个 ci59 缺失 stock 库（libSonyIMX386PdafLibrary、libtfa9911_interface、libmal、camera feature 系列、
+     libimsma*/libvt*、ffmpeg、libskia/libLLVM/libOpenCLIcd、libaal/libsoftkeymaster/libgoodixfingerprintd_binder 等）进 vendor/proprietary + proprietary-files.txt + m3x-vendor.mk。
+  **不要回退 `e875084`/`b9d88e9`/`416ecaa`，不要把 libaudioutils/libnetutils/libtinyalsa/libion 的 vendor blob 加回。**
+
+## 2027-01-01 19:26–20:40：追加 shim 与 linker 补丁（`eefd59a`、`60de3ce`、`e7c92ba`、`4ffb7b1`、`5b6ba50`）
+
+- **`eefd59a`（19:26）**：`libshim_hwc_gfx` 的 `LOCAL_SHARED_LIBRARIES` 加 `libutilscallstack`
+  （hwcomposer 的 `CallStack::CallStack(char const*,int)` 也由该 shim 提供）；mods-11 核验 32/64 DT_NEEDED 含 libutilscallstack 且 8 个导出符号齐全。
+- **`60de3ce`（19:28）**：新增 `libshims/audio_primary`（模块 `libshim_audio_primary`，32+64 stub）提供 `audio.primary.mt6757.so` 引用的
+  8 个 A10 已删 AudioSystem voice-unlock 符号（start/stopVoiceUnlockDL、get/freeVoiceUnlockDLInstance、GetVoiceUnlockULTime/DLLatency、
+  SetVoiceUnlockSRC、ReadRefFromRing）；`TARGET_LD_SHIM_LIBS` 加 `/system/lib{,64}/hw/audio.primary.mt6757.so|libshim_audio_primary.so`；device.mk 加包。
+  ci-modules run 53132037947（libtinyalsa libion libshim_hwc_gfx libshim_audio_primary）。
+- 设备侧手工部署 mods-11（eefd59a）产物到 p29：`/system/lib(64)/{libtinyalsa.so,libion.so,libshim_hwc_gfx.so}`，
+  并把设备 linker/linker64 的 hwcomposer shim 条目等长替换为 libshim_hwc_gfx.so（保留 `/system` 路径 realpath 归一），
+  新 linker md5 `aa7e11846e1d33039e6c3737187fcbe4`、linker64 `402c1cb785dfa656008eecb4536319e0`；p29 当时 = ci59 + 前轮手工补丁 + 74 stock 库 + 本轮 6 库 + 新 linker。
+- **`e7c92ba`（20:26）**（20:06 启动日志 `/mnt/cache/hinoki-boot.log` 段 998234–1040412 只剩 4 类 cannot locate symbol，其余服务是被 hwcomposer onrestart 连带重启）：
+  - ① `_ZN7android9CallStackC1Ev`（libcam_utils.so 32 位，216 次）；
+  - ② `_ZN7android13GraphicBufferC1Ejjij`（libui_ext.so 64 位，71 次 → 每 ~5s 触发 hwcomposer onrestart → 杀 zygote/audioserver/SF）；
+  - ③ `ifc_ccmni_md_cfg`（mtk-ril.so 64 位 69 次；mtk-rilmd2 同缺 ifc_set_txq_state / ifc_ipv6_trigger_rs）；
+  - ④ `_ZN7android11AudioSystem24getVoiceUnlockDLInstanceEv`（audio.primary.mt6757.so 32 位 37 次，设备 linker 尚未有该 shim 条目）。
+  改动：libshims/hwc_gfx 新增 `hwc_gfx_gb.cpp`（旧 GraphicBuffer 4 参/7 参 ctor 转发 A10 8 参 ctor，layerCount=1），
+  `hwc_gfx.c` 追加 `IDumpTunnel::asInterface`(返回 0)、`SurfaceComposerClient::getBuiltInDisplay(int)`→getInternalDisplayToken、`GLConsumer::getCurrentBuffer()`；
+  新增 `libshims/ril_netutils`（`libshim_ril_netutils` 32+64，按原厂 libnetutils.so 反汇编实现 `ifc_ccmni_md_cfg` ioctl 0x89f1、`ifc_set_txq_state` ioctl 0x89f0、
+  `ifc_ipv6_trigger_rs` disable_ipv6 写 1→0 再写 ra_info_flag=1）；audio_primary.c 追加 7 个 ICU `_55` 符号转发到 libandroidicu 的 `_android` 版；
+  `TARGET_LD_SHIM_LIBS` 追加 libcam_utils/libcam.common.meizu/libvfb_render/libmtk_mmutils→libshim_hwc_gfx，mtk-ril/mtk-rilmd2（32/64）→libshim_ril_netutils；device.mk 加 libshim_ril_netutils。
+  闭包复核还发现 audio.primary 依赖 `libaudiocomponentengine.so` 需要 CallStack 4 个方法（libutilscallstack 均有）→ 后续 4ffb7b1 补依赖。
+- **`4ffb7b1`（20:28）**：`libshim_audio_primary` 加 `LOCAL_SHARED_LIBRARIES += libutilscallstack`（CallStack C1Ev/D1Ev/update/toString），给 hwc_gfx 补 include 目录。
+- **`5b6ba50`（20:38）**：`hwc_gfx_gb.cpp` 两个导出函数加 `__attribute__((visibility("default")))`（防 -fvisibility=hidden 隐藏）。
+- 设备 linker 补丁（`/tmp/hwcshim2/linker{,64}`，待 mods-15）：现有 1098 字节 LD_SHIM_LIBS 块里核对出 9 条死条目
+  （aalservice×2、libaal×2 缺 fake_log_print、vendor audio@2.1_vendor、audioflinger32、vendor/libnvram×2、ion_ulit×2）；
+  设备手工补丁只删死条目腾空间（BoardConfigCommon 未删），保留 gralloc32/64→utilscallstack、audioflinger64→audio_accumulate、mali32/64→utilscallstack、hwcomposer32/64→hwc_gfx，
+  新增 audio.primary32/64→libshim_audio_primary、libcam_utils32/64→libshim_hwc_gfx、mtk-ril32/64 与 mtk-rilmd2 32/64→libshim_ril_netutils，共 15 条 828B + 270 个 `:` 空段补足 1098B
+  （A10 linker `parse_LD_SHIM_LIBS` 跳过非两段项）；新 linker md5 `3a69bcb85a5bdaf445e2695cd9f66a66`、linker64 `2f091d7049e6aa5e809d82346d1667cc`。
+  文档提交 `3d807b0`、`c4130bc`。
+
+## 2027-01-01 23:13–23:40：卡 Lineage 动画主因 = memtrack 缺失 Watchdog 杀 system_server + camera `__pthread_gettid`（`3b3b294`、mods-16）
+
+22:50–23:08 新一轮启动日志（本地 `/tmp/boot_new.log`，227732 行）：前轮 4 类缺符号全部消失，SF/SystemServer/BootAnimation 都能起，
+但 system_server 每 60s 被 Watchdog 杀一次（卡 Lineage 动画的直接原因），另 camera provider 每秒崩一次（803 次）。
+
+- ① **Watchdog 根因**：ANR trace（设备 `/data/anr/anr_2027-01-01-23-08-57-663`，本地 `/tmp/anr_latest.txt`）system_server main 卡在
+  `Debug.getMemoryInfo → android_os_Debug_getDirtyPagesPid → read_memtrack_memory → memtrack_proc_get → IMemtrack::getService`；
+  `vendor.memtrack-hal-1-0` 每次启动 `hw_get_module memtrack failed: -2`（缺 memtrack.mt6757.so）后退出 status 1，HIDL getService 一直重试直到 Watchdog 60s 超时杀 system_server → zygote 重启循环。
+  → 新增 `device/mediatek/mt6757-common/memtrack/{memtrack.c,Android.mk}` 模块 `memtrack.mt6757`（32+64，vendor hw 目录，`getMemory` 返回 0 records stub），
+  `device/meizu/m3x/device.mk` PRODUCT_PACKAGES 加 `memtrack.mt6757`；common `Android.mk` 显式 include `memtrack/Android.mk`。
+- ② **camera provider 每秒崩**：`dlopen failed: cannot locate symbol "__pthread_gettid" referenced by /system/lib/libvcodecdrv.so`；
+  Flyme 32 位 `libvcodecdrv.so`/`libmtkjpeg.so` 引用 `__pthread_gettid@LIBC`，A10 32 位 libc 只导出 `@@LIBC_PRIVATE` 版本（版本不匹配）。
+  → `libshims/hwc_gfx/hwc_gfx.c` 新增导出 `__pthread_gettid`（转发 `pthread_gettid_np`，unversioned export 可匹配 @LIBC 引用）；
+  `BoardConfigCommon.mk` `TARGET_LD_SHIM_LIBS` 追加 `/system/lib/libvcodecdrv.so|libshim_hwc_gfx.so`、`/system/lib/libmtkjpeg.so|libshim_hwc_gfx.so`。
+- 提交 **`3b3b294`**（push main，23:13）；ci-modules run **53157103146**（run_number **16**，main=3b3b294）成功 → release **mods-16**；解包 `/tmp/mods16`，
+  校验 `libshim_hwc_gfx` 32/64 导出 `__pthread_gettid` + FenceC1，`memtrack.mt6757.so` 32/64 导出 `HMI`（HAL_MODULE_INFO_SYM）。
+- 23:40 推入设备 p29 并核对 md5 全部一致：
+  `/system/lib/libshim_hwc_gfx.so` `915699be6196ffe77840a2abeb6dd97c`、
+  `/system/lib64/libshim_hwc_gfx.so` `51f3969019c1fde9e382d3c1f962a351`、
+  `/system/vendor/lib/hw/memtrack.mt6757.so` `665bcb2dd356e43767574fc8498e5c72`、
+  `/system/vendor/lib64/hw/memtrack.mt6757.so` `5299b14c83b608acd67ddcb3a5e24455`、
+  `/system/apex/com.android.runtime.release/bin/linker` `0fdea0cbeff52018ec43a206600b2f65`、
+  `linker64` `8e55b15f0e6b361ea9740b5bf2cf1b09`（新 linker 副本 `/tmp/hwcshim3/`，上一版 `/tmp/hwcshim2/`；1098B 块在 15 条基础上追加上述 2 条，用 920/1098 字节，仍以 `:` 补齐）。
+- 文档提交 `844fc7f`（3b3b294 说明）、`6f4fdea`（mods-16 推设备记录），均已 push；`main` HEAD `6f4fdea`。
+- 备注：rild 仍以 `RIL_Init not defined or exported in mtk-ril.so` 退出 status 1（非开机阻断，后续 radio 会话处理）。
+
+## 2027-01-02 00:00 核查：设备在 recovery 等待手动重启
+
+- 用户 01-01 23:09 进 recovery 后未再重启；`adb -s M92QACPTWY3CB get-state` = recovery，已运行约 51 分钟。
+- `/mnt/cache/hinoki-boot.log` 仍 1,268,144 行、188,505,039 B、mtime 2027-01-01 15:09 UTC（23:09 CST），mods-16 还未被新启动消费；下一轮新日志从第 1268145 行起拉。
+- p29 上 6 个 mods-16 文件 md5 全部仍在且一致；ADB reboot 受硬约束禁止，需用户手动重启验证。
+- 01-02 文档整理时复查 `adb devices` 已无 M92QACPTWY3CB（设备已不在 adb 列表），无新增设备侧日志；待设备回连后继续验证。
+- 同日本项目完成记忆与文档全面更新（`.workbuddy/memory/2026-12-24.md` … `2027-01-02.md` 补全；README/COORDINATION/tools 文档同步，文档提交不触发整包构建）。
+

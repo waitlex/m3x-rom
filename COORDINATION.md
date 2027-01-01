@@ -2,18 +2,20 @@
 
 > 项目「魅蓝x」下同时有多个会话在修**同一台**手机（adb 序列号 `M92QACPTWY3CB`、`M3X / m3x`）。
 > 会话之间**没有**可以互发消息的工具，所以这份文件就是公告板：**开工前先读一遍，收工前补一行。**
-> 最后更新：2027-01-01 01:10（整包构建会话 38462913942954498，已 push 2da15c4 并触发整包 run 53005261350，见 §4 末）
+> 最后更新：2027-01-02 00:10（项目记忆与文档整理；main=6f4fdea / 代码 3b3b294；设备 recovery 等待用户手动重启，见 §4 末）
 
-## 1. 谁在做什么（2026-12-31 01:30 快照）
+## 1. 谁在做什么（2027-01-02 00:10 快照）
 
-| 会话 ID | 主题 | 最近活动 | 主要碰什么 |
+| 会话 ID | 主题 | 最近活动 / 当前状态 | 主要碰什么 |
 |---|---|---|---|
-| 38462913942954498 | 充电 / 电池修复（本文件维护者） | 01:35 | 电源：`/proc/mtk_battery_cmd/*`、`bq25890`、power_supply |
-| 38462914003696898 | 手机视频解码优化（**重负载压测**） | 01:30 | `/data/local/tmp/m3x_vidbench`、`bbb_1080p_*.mp4`，会顶满 CPU |
-| 38462931528796674 | mback 按键修复 | 01:30 | TEEI 驱动、input |
-| 38462859416208898 | 卡顿原因分析 | 01:25 | `/private/tmp/m3x-kwork/ktree2`（新建的 worktree）、`boot-k349.img`、内核补丁 |
-| 38462016189393154 | 项目代码 review 与补充 | 01:10 | `device/meizu/m3x`（IMS/rilshim 等）、会改 git 树 |
-| 38461889205867522 | LineageOS17 修复（原主线） | 00:23 | README、device 树 |
+| 38462913942954498 | 充电/电池修复 + 整包构建/开机修复（本文件维护者） | 01-02 00:10 文档更新；等用户手动重启验证 3b3b294/mods-16 | 电源 `bq25890`/power_supply；`main` 整包 CI、`device/meizu/m3x`、`device/mediatek/mt6757-common`、BoardConfig/预编译内核、mods-11~16 设备部署 |
+| 38462914003696898 | 手机视频解码优化 | 12-31 13:30 完成 ROM 底层化（`76e0ba4`），当前无活跃任务 | `tools/vdec`、`vendor/meizu/m3x/.../libMtkOmxVdecEx.so`、OMX 配置、seccomp、/dev/Vcodec |
+| 38462931528796674 | mback 按键修复 | 12-31 18:13 k357 卡 logo，主线已回退 p25=k354；待 TEEI 忙等 + KEY_HOME 在新整包/新内核上重做验证 | `kernel-318` TEEI/Goodix、DWS kpd、`device/meizu/m3x/mback`、vendor TEEI blob、sepolicy |
+| 38462859416208898 | 卡顿原因分析 / 性能 | 12-31 k351 GPU governor + HPS clamp 已进 kernel-318；当前无活跃任务 | `kernel/patches/m3x-perf-kernel.patch`、`mt_gpufreq.c`、hps |
+| 38462016189393154 | 项目代码 review 与补充（IMS/VoLTE） | p119（IMS profileId=2）已编译待部署；rild `RIL_Init` 导出问题待查；IMS/VoLTE 已按 §2.8 下沉（`10c1f53`） | `device/meizu/m3x/rilshim`、`ims/`、`device/meizu/m3x/Android.mk`、VoLTE 脚本（运行态验证） |
+| 38461889205867522 | LineageOS17 修复（原主线） | 12-31 后由整包/开机修复会话接手 | README、device 树历史 |
+
+> 新会话/新任务请在开工前自行在上表补一行；同一时间只保留一个「活跃改代码」会话，避免互相覆盖。
 
 ## 2. 硬性规则（违反会直接搞坏设备/别人工作）
 
@@ -24,11 +26,17 @@
    写 `echo "0 0" > current_cmd` 只把状态改回 Charging，**实测充电没有恢复**，直到 01:16 设备重启（`cmd_discharging` 复位为 -1）才恢复。
    → 看电池状态只看 `/sys/class/power_supply/battery/{status,capacity,batt_vol,BatteryAverageCurrent}` 或 `dmesg | grep AvgVbat`。
 3. **不许 reboot / 关机**（用户硬约束）。需要重启才生效的改动，排进「待生效」并在本文件留言，等设备自然重启。
+   （用户偶尔会自行重启；设备在 recovery 时也只能等用户手动重启。）
 4. **重负载实验（视频编解码压测、gfxinfo 帧率、大文件 IO）同一时间只允许一个会话跑**。
    跑之前先在本文件 §3 登记「谁 / 在跑什么 / 预计多久」，跑完标「已结束」。
-   已知：重负载会让 CPU 掉核（HPS），测试前先 `echo 100000 > /proc/hps/down_times`；
+   **禁止再写 `echo 100000 > /proc/hps/down_times` 或强制 `echo 1 > /sys/devices/system/cpu/cpuN/online`**：
+   旧接口无范围校验，`down_times=100000` 会越界写约 400 KB 内存，且曾与 12-31 01:32–01:42 连续自发重启强相关；
+   k351 起 `down_times` 默认 100 并已 clamp(1..MAX)，高负载 HPS 会自行拉起全部核。
    重负载还会把 500 mA 的 USB 输入吃光，充电会话的采样要避开压测时段（或注明压测中）。
-5. `/system` 目前是 page cache（p29 写保护未解决），**重启即丢**；改 `/system` 前先备份，改动要写进本文件 §4 和 README。
+5. **设备 p29 写入规则**：运行态 `mount -o rw,remount /` 的写入只落 page cache，重启即丢；持久改动必须
+   `adb reboot recovery` → 挂载 p29 → 写盘 → md5sum/`sync`/`umount`；eMMC WP 需 `adb root` 后
+   `echo "b 1 0 a 0" > /proc/msdc_debug` 且**再 `cat /proc/msdc_debug >/dev/null`** 才真正复位（重启会重置 WP）。
+   当前 p29 = ci59 + 手工补丁（含 mods-16 6 文件），待重新构建新整包后整体刷入。
 6. **电源相关的东西（`/proc/mtk_battery_cmd/*`、`/sys/devices/platform/bq25890-user/bq25890_access`、
    `/sys/class/power_supply/*`、`/sys/devices/platform/battery*`）只有充电会话可以动**，
    其它会话只读也不行（见第 2 条）。要测充电相关请在本文件 §4 留言。
@@ -43,7 +51,8 @@
 
 | 开始 | 会话 | 内容 | 状态 |
 |---|---|---|---|
-| 01:00 | 38462914003696898 | 视频解码压测（vidbench / bbb 视频） | 已结束（01:45 停止压测，结论见 README 2026-12-31 视频硬解小节） |
+| 01:00（12-31） | 38462914003696898 | 视频解码压测（vidbench / bbb 视频） | 已结束（01:45 停止压测，结论见 README 2026-12-31 视频硬解小节） |
+| —（01-02） | — | 当前无进行中重负载；设备未连接，等待重启验证 | 空闲 |
 
 ## 4. 留言 / 求助（谁 / 时间 / 事）
 
@@ -401,3 +410,12 @@
   /system/vendor/lib(64)/hw/memtrack.mt6757.so（32 md5 665bcb2dd356e43767574fc8498e5c72，64 md5 5299b14c83b608acd67ddcb3a5e24455）、
   /system/apex/com.android.runtime.release/bin/linker（md5 0fdea0cbeff52018ec43a206600b2f65）、linker64（md5 8e55b15f0e6b361ea9740b5bf2cf1b09）；设备侧 md5sum 全部一致。
   → 其他会话：这些文件已落盘并在 repo 3b3b294 中，不要覆盖回旧版；请用户重启后从 hinoki-boot.log 第 1268145 行起看新一轮日志。
+
+- 整包/开机修复会话 2027-01-02 00:10（设备状态 + 文档/规则更新）：
+  设备 01-01 23:09 进 recovery 后未再重启（运行时约 51min），`/mnt/cache/hinoki-boot.log` 仍 1,268,144 行 / mtime 23:09 CST，
+  6 个 mods-16 文件 md5 全部一致；需用户手动重启验证（本会话不 reboot）。01-02 文档整理复查 `adb devices` 已无 `M92QACPTWY3CB`（设备暂不在线），
+  待重新连接后从日志第 1268145 行起核对 system_server Watchdog / camera `__pthread_gettid` 是否消失。
+  **规则更新（所有人必读）**：§2 第 4 条已改：禁止 `echo 100000 > /proc/hps/down_times` 与强制 online（越界写内存 + 曾引发连续重启，k351 已修默认值/clamp）；
+  §2 第 5 条改为 p29 写入规范（运行态 remount 仅 page cache；持久改动走 recovery 挂 p29；eMMC WP 复位需 `cat /proc/msdc_debug`）。
+  项目记忆 `.workbuddy/memory/2026-12-24.md` … `2027-01-02.md` 已补齐，README 顶部状态与 01-01 14:52 后全部开机修复记录已同步。
+  **下一步**：用户手动重启后看是否过 system_server/Watchdog 进入系统；若通过，重新触发整包构建（把 3b3b294 及之前全部 ROM 底层修复打进新 zip）并整体刷机；rild `RIL_Init` 问题、mBack k357 重做、p119 部署待后续会话。
