@@ -265,3 +265,10 @@
   soong 导出值仍是 kernel/mediatek/mt6757（headers_install 正常），vendor/lineage/build/tasks/kernel.mk 看到源目录为空 + prebuilt 已设 →
   NEEDS_KERNEL_COPY 直接 `transform-prebuilt-to-target` 把 kernel-out e9e728a 的 Image.gz-dtb 拷成 $(PRODUCT_OUT)/kernel（boot.img 用它）。
   另：`device/meizu/m3x/prebuilt/Image.gz-dtb`（7,648,876 B，md5 8d0686fa…）与 workflow overlay 步骤的 md5 打印保持不变。其他会话勿把这两行挪回 BoardConfig。
+
+- 整包构建会话 09:15（2027-01-01）进展：修正提交 `351d3fa` 触发 run **53030152015**。
+  ① 根因修复验证通过：日志 20:18:05Z `vendor/lineage/build/tasks/kernel.mk:129: warning: * Using prebuilt kernel binary instead of source *`（走预编译分支）；
+  21:50:43Z `[66% 64060/96980] //vendor/lineage/build/soong:generated_kernel_includes generate` 执行成功并继续往后编（上次就是死在这一步）。
+  ② 但 attempt 1 在 23:34Z 编到 91%（89045/96980）后 GitHub 托管 runner 失联（check-run 注解：The hosted runner lost communication with the server），
+  00:41:32Z job 报 failure，日志无任何编译错误——是 runner 基础设施问题，不是代码问题。
+  ③ 已通过 API 重跑（attempt 2，新 job 164326984159，01:13:19Z 开始），等待结果；产物仍是 artifact `lineage-17.1-m3x` / release `ci-<run_number>`。
