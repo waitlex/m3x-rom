@@ -374,3 +374,23 @@
   - 现有设备 linker 的 1098 字节 LD_SHIM_LIBS 字符串里已核对出 9 条是死条目（目标或 shim 在设备上不存在：aalservice×2、libaal×2 缺 fake_log_print、vendor audio@2.1_vendor、audioflinger32、vendor/libnvram×2、ion_ulit×2）——只在设备手工补丁里删掉腾空间，BoardConfigCommon 里没删；
   - 保留 gralloc32/64→utilscallstack、audioflinger64→audio_accumulate、mali32/64→utilscallstack、hwcomposer32/64→hwc_gfx，新增 audio.primary32/64→libshim_audio_primary、libcam_utils32/64→libshim_hwc_gfx、mtk-ril32/64 与 mtk-rilmd2 32/64→libshim_ril_netutils，共 15 条 828 字节 + 270 个 `:` 空段补足 1098（A10 linker parse_LD_SHIM_LIBS 会跳过非两段项）；新 linker md5 3a69bcb85a5bdaf445e2695cd9f66a66、linker64 md5 2f091d7049e6aa5e809d82346d1667cc。
   → 其他会话：不要回退 e7c92ba/4ffb7b1/5b6ba50；若之后合并整包重出 linker，BoardConfigCommon 已含全部条目，无需再手工改 linker。
+
+
+- 开机修复会话 2027-01-01 23:35（22:50–23:08 新启动日志定位到卡动画主因 → 提交 **3b3b294**，已 push main）：
+  上一轮 4 类缺符号已全部消失（SF/SystemServer/BootAnimation 都能起），但 system_server 每 60s 被 Watchdog 杀一次（卡 lineage 动画的直接原因）：
+  ① ANR trace（/data/anr/anr_...23-08-57-663）显示 system_server main 卡在
+     `Debug.getMemoryInfo → android_os_Debug_getDirtyPagesPid → read_memtrack_memory → memtrack_proc_get → IMemtrack::getService`，
+     原因是 vendor.memtrack-hal-1-0 每次启动都 `hw_get_module memtrack failed: -2`（缺 memtrack.mt6757.so）后退出 status 1，
+     HIDL getService 一直重试直到 Watchdog 60s 超时杀 system_server → zygote 重启循环。
+     → 新增 `device/mediatek/mt6757-common/memtrack/{memtrack.c,Android.mk}` 模块 `memtrack.mt6757`（32+64，vendor hw 目录，
+       getMemory 返回 0 records 的 stub），device.mk PRODUCT_PACKAGES 加 memtrack.mt6757；common Android.mk 显式 include memtrack/Android.mk。
+  ② camera provider 每秒崩一次（803 次）：`dlopen failed: cannot locate symbol "__pthread_gettid" referenced by /system/lib/libvcodecdrv.so`。
+     原因：Flyme 32 位 libvcodecdrv.so/libmtkjpeg.so 引用 `__pthread_gettid@LIBC`，A10 32 位 libc 只导出 `@@LIBC_PRIVATE`（版本不匹配）。
+     → `libshims/hwc_gfx/hwc_gfx.c` 新增导出 `__pthread_gettid`（转发 pthread_gettid_np，unversioned export 可匹配 @LIBC 引用）；
+       BoardConfigCommon.mk TARGET_LD_SHIM_LIBS 追加 `/system/lib/libvcodecdrv.so|libshim_hwc_gfx.so`、`/system/lib/libmtkjpeg.so|libshim_hwc_gfx.so`。
+  → CI ci-modules run 53157103146（run_number 16，main=3b3b294）构建 `libshim_hwc_gfx memtrack.mt6757`，产物 tag mods-16。
+  设备侧 linker 手工补丁已备好（/tmp/hwcshim3/linker md5 0fdea0cbeff52018ec43a206600b2f65、linker64 md5 8e55b15f0e6b361ea9740b5bf2cf1b09，
+  在上一版 1098 字节块 15 条基础上追加上述 2 条，新用 920/1098 字节，仍以 `:` 补齐）；待 mods-16 出包后与
+  libshim_hwc_gfx.so(32/64)、vendor/lib(64)/hw/memtrack.mt6757.so 一起推设备 p29，再请用户重启验证。
+  → 其他会话：不要回退 3b3b294；不要删 memtrack.mt6757；整包重出 linker 时 BoardConfigCommon 已含全部条目。
+  另：rild 当前仍以 `RIL_Init not defined or exported in mtk-ril.so` 退出 status 1（非开机阻断，后续 radio 会话处理）。
