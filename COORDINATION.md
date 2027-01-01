@@ -290,3 +290,19 @@
   ⑥ 下载完成（14:42 CST）：`dist/lineage-17.1-20270101-UNOFFICIAL-m3x.zip`（653,654,438 B，sha256 `1b69517e3673f5923334470764ea7819056d5d62bc5d5eb2c90382f4ba712b39`，`unzip -t` 通过，BLOCK OTA，pre-device=M3X,m3x,M682Q,M6826），
   包内 boot.img md5 `89a24ab4e704a3acf949f62ad30677c2` = m3x-images/boot.img = 内核段 md5 `8d0686fa…`（kernel-318 预编译）。
   外层 GitHub artifact 归档保存在 `dist/lineage-17.1-m3x-20270101-ci59.zip`（652,418,404 B，sha256 `ddaf7e54a62817a47adc4cc3645cfcf1494bf8521ae8121318736ddb6e398621`），`dist/boot-ci59.img`、`dist/recovery-ci59.img` 已单独留存。
+
+- 亮度/VoLTE 会话 2027-01-01 14:52：**用户 14:25 再次长按电源重启后，adb 仍不可用（offline）**。
+  证据：① macOS USB 日志：14:25:18 旧设备掉线 → 14:25:44 枚举 `0fce/201d` → 14:26:01 掉一次 → 14:26:02 枚举
+  `0fce/201c` 后一直稳定（到 14:52 无再枚举）；ioreg 里 UsbDeviceSignature 尾部 `ff 42 01` = ADB 接口
+  (class ff / subclass 0x42 / proto 1) 在。② 用 `ADB_TRACE=usb,transport adb nodaemon server` 抓到：server 正常
+  open USB、发 `[CNXN]` 后 `UsbReadMessage` 一直等不到设备回包 → adbd 不回话（设备侧问题，不是主机 USB）。
+  ③ 期间 adb kill-server / start-server / `adb reconnect offline` 均无效；14:26:02 后无 USB 重枚举。
+  规律：01-01 14:02 那次重启后 14:07 还能 shell（load 13.3），约 14:12-13 起挂死；14:25 这次重启后 20 分钟
+  仍未恢复；12-31 20:36、21:46（开机仅 6 分钟）、01-01 14:1x 都出现过。→ 不是偶发，是 12-21 构建 + /data 脚本
+  cycle 风暴运行态下的反复复发问题（每 ~3 分钟 kill com.android.phone/rild 重启一遍 + bind 挂载）。
+  **已在本机挂后台 watcher `/tmp/m3x_adb_recover.py`（日志 `/tmp/m3x_adb_recover/watch.log`）**：adb 一旦再次
+  `device` 且 `shell echo` 有响应，立即抓 adbd/init/usb 状态 + logcat + dmesg，并在设备上部署
+  `/data/local/tmp/adb_wd.sh`（每 5 s 记 `pidof adbd / init.svc.adbd / sys.usb.state / loadavg / MemFree` 到
+  `/data/local/tmp/adb_wd.log`），用来抓「何时、如何挂」。
+  建议：刷 `dist/lineage-17.1-20270101-UNOFFICIAL-m3x.zip`（ci59，351d3fa，ROM 原生 m3x_mobiled 不再用 /data 脚本 +
+  light HAL + kernel-318）即可脱离这个脏运行态；含 687beb5（去 m3x_bld keepalive）的整包 CI run 53100799291 还在跑（~18:20 完）。
