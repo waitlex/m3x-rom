@@ -2304,3 +2304,31 @@ AFTER=b75ed14f3e7e4e738bd9d1ec8c7922c5
   `adb reconnect offline` / 重启 adb server 无法恢复；已挂主机 watcher `/private/tmp/m3x-ims/deploy_p119_auto.sh`
   （日志 `/tmp/m3x_p119_host.log`）等设备 `device` 且 `boot_completed=1` 后自动 push p119、更新 backup、bind、停 boot_mobile、
   跑 cycle + ims_boot 并记录到 `/data/local/tmp/m3x_p119_apply.log`。当前需设备侧重启/重新插拔 USB 才能继续。
+
+## 2027-01-01 14:00–14:30 会话：12-31 夜间「有画面极暗、亮度拉满无效、adb 无响应」根因调查
+
+- 现象：12-31 21:40 开机后手机整夜亮屏运行；01-01 13:44 用户反馈「有画面但极暗、亮度开最高也看不见」；adb 自 21:46:45 起无响应（offline/hang）；14:01 用户长按电源重启后恢复正常。
+- 结论：不是系统死机/内核崩溃；是「背光亮度停在极低档 + 亮度桥接 keepalive 已不再写亮度节点」。
+  - 系统整夜存活：dropbox 的 `system_server_strictmode@*`（AMS procstats 周期写）`Uptime-Millis`
+    10824047 / 32432369 / 43236466 / 55660735 分别对应 21:40 启动后的 00:40、06:40、09:40、12:40、13:07；
+    无 tombstone/crash 新增（最新 tombstone_41 是 21:29 rilproxy SIGSEGV），pstore/last_kmsg 为空（无 panic）。
+  - 亮度链路（12-21 构建 + k354 内核）：ROM 无 light HAL → framework 亮度写入被丢弃；唯一通路是 init 的
+    `m3x_bl_keepalive.sh`（每秒 `dumpsys display` + `settings get system screen_brightness` → 写
+    `/sys/class/leds/lcd-backlight/brightness`）→ leds.c `mt_mt65xx_led_set`（CONFIG_MTK_AAL_SUPPORT=y
+    但设备无 AALService → 走 `!g_aal_is_init_regs_valid` 直通 `backlight_brightness_set`，10bit>>2）→
+    `lm36272_set_brightness`。`screen_off_timeout=2147483647` 且插 USB → 整晚屏幕常亮（batterystats
+    `Charge screen on time 20h50m`），整夜没有触发过 screen off/on 的 `lm36272_screen_on()` 恢复路径。
+  - 「拉满无效」⇒ 当时 keepalive 已不再写节点（卡死/退出）。叠加多处「值没变就不写」缓存：leds.c
+    `led_data->level` 早退、`lm36272_last_code==code` 早退、keepalive 仅 `cur!=v` 才写——一旦背光掉一次状态
+    或停写一次，之后同值 255 永远不再下发，背光停在低档非零值（推断：level 1→code 8，约满量程 1903 的
+    0.4%，故「有画面但极暗」），直到重启 probe 重新初始化（14:02 dmesg：probed → screen off keep level 255
+    → screen on restore level 255 (code 1903)）。
+  - 「adb 无响应」与死机无关：12-31 20:36 就出现过 adb offline（当时 WiFi ping 通）；01-01 14:0x 重启后
+    ~20 分钟再次复现——`adb devices`=device 但 `adb shell`/`logcat` 全部挂死（当时 boot_mobile/cycle 风暴
+    load average 13.3）；另外 21:44 watcher 遗留的 `timeout 8 adb` 僵死进程会把后续 adb 命令一起堵死。
+    恢复需重插 USB 或重启设备。
+  - 未证实：logd 不落盘，无法确定 keepalive 何时/为何停摆，也无法确证背光第一次掉档的触发源（硬件掉状态
+    或曾写入低值）；以上为基于现有证据的推断。
+- 建议修复（待用户确认后做）：① ROM 底层补 light HAL 或让 framework 直接写 sysfs，去掉 keepalive；
+  ② keepalive 加固：每 10–30s 无条件重写亮度、PID 锁用 boot_id/cmdline 校验；
+  ③ 内核 lm36272 去掉 `last_code` 早退、leds.c 去掉同值早退、`screen_on` 无条件重写 BL_EN。
