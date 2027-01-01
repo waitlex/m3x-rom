@@ -306,3 +306,20 @@
   `/data/local/tmp/adb_wd.log`），用来抓「何时、如何挂」。
   建议：刷 `dist/lineage-17.1-20270101-UNOFFICIAL-m3x.zip`（ci59，351d3fa，ROM 原生 m3x_mobiled 不再用 /data 脚本 +
   light HAL + kernel-318）即可脱离这个脏运行态；含 687beb5（去 m3x_bld keepalive）的整包 CI run 53100799291 还在跑（~18:20 完）。
+
+- 整包构建会话 2027-01-01 17:35（ci59 首次刷机实测 → 修复提交 **e875084**，已 push main，触发整包 run **53119691085**）：
+  设备 p29 刷 ci59（+手删 init.m3xbl.rc/m3x_bld + 根补 /fstab.mt6757）+ 旧 16M boot-k354-merged，卡 logo。
+  `/mnt/cache/hinoki-boot.log` 17:10 窗口显示 ci59 图形/音频/网络/电话栈一整套链接失败（旧 12-21 机内是人工补过的运行态，ci59 干净构建全缺）：
+  ① `gralloc.mt6757.so` 缺 `android::CallStack::CallStack(char const*, int)`（libutilscallstack 有，但 LD_SHIM_LIBS 里是 /vendor/... 路径，对 m3x 的
+  `/system/vendor/lib64/hw/gralloc.mt6757.so` realpath 匹配不上）→ BoardConfigCommon.mk 的 TARGET_LD_SHIM_LIBS 追加 m3x 实际路径 6 条
+  （/system/vendor/lib{,64}/hw/gralloc.mt6757.so、/system/lib{,64}/hw/hwcomposer.mt6757.so → libutilscallstack.so；/system/lib{,64}/libaudioflinger.so → libshim_audio_accumulate.so）。
+  ② `libgas.so` NEEDED `libfposervice.so` 缺失 → 补 stock blob lib(64)/libfposervice.so 进 vendor/proprietary + proprietary-files.txt + m3x-vendor.mk。
+  ③ light@2.0 passthrough 失败：`android.hardware.light@2.0-service` 需要 `android.hardware.light@2.0-impl.so`（/vendor/lib64/hw/），device.mk 只加了 -service 没加 -impl → PRODUCT_PACKAGES 补 `android.hardware.light@2.0-impl`。
+  ④ audioserver `accumulate_float` 未定义（libaudioflinger 引用，AOSP libaudioutils 也不导出）→ 新增 shim `libshim_audio_accumulate`（device/mediatek/mt6757-common/libshims/audio_accumulate/audio_accumulate.cpp，装 /system/lib(64)）。
+  ⑤ 删掉 vendor 专有 blob 对 `libaudioutils.so`、`libnetutils.so`（32/64）的覆盖（proprietary-files.txt 与 m3x-vendor.mk），改回 AOSP 构建版：
+     audioserver 需要 libaudioutils 的 `audio_utils_fifo_writer::write`、netd 需要 libnetutils 的 `ip_checksum_add/ip_checksum_adjust`，blob 里都没有。
+  ⑥ 再补 stock blob：lib(64)/libratconfig.so（RILD 需要）、lib(64)/libcam.hal3a.v3.lsctbl.so（camera 需要）、lib(64)/libmdfx.so（mtkmal 需要）。
+  → 其他会话：**不要回退** e875084 里的 TARGET_LD_SHIM_LIBS 追加 / light -impl / libshim_audio_accumulate / 删 blob 覆盖 / 新增 8 个 blob；
+  也不要再把 libaudioutils.so、libnetutils.so 的 vendor blob 加回 proprietary-files.txt（会再次盖掉 AOSP 版）。
+  另：为抢先验证，已 dispatch 单模块构建 run 53119800410（libaudioutils libnetutils android.hardware.light@2.0-impl libshim_audio_accumulate）。
+  待验证：整包 53119691085（~21:30 CST 完）刷机看是否过 zygote/SF、light HAL 注册、audioserver/netd/rild/mtkmal。
