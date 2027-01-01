@@ -394,3 +394,10 @@
   libshim_hwc_gfx.so(32/64)、vendor/lib(64)/hw/memtrack.mt6757.so 一起推设备 p29，再请用户重启验证。
   → 其他会话：不要回退 3b3b294；不要删 memtrack.mt6757；整包重出 linker 时 BoardConfigCommon 已含全部条目。
   另：rild 当前仍以 `RIL_Init not defined or exported in mtk-ril.so` 退出 status 1（非开机阻断，后续 radio 会话处理）。
+
+- 开机修复会话 2027-01-01 23:40（mods-16 已推设备 p29，等用户手动重启验证）：
+  ci-modules run 53157103146 成功（mods-16，main=3b3b294），已推：
+  /system/lib(64)/libshim_hwc_gfx.so（32 md5 915699be6196ffe77840a2abeb6dd97c，64 md5 51f3969019c1fde9e382d3c1f962a351）、
+  /system/vendor/lib(64)/hw/memtrack.mt6757.so（32 md5 665bcb2dd356e43767574fc8498e5c72，64 md5 5299b14c83b608acd67ddcb3a5e24455）、
+  /system/apex/com.android.runtime.release/bin/linker（md5 0fdea0cbeff52018ec43a206600b2f65）、linker64（md5 8e55b15f0e6b361ea9740b5bf2cf1b09）；设备侧 md5sum 全部一致。
+  → 其他会话：这些文件已落盘并在 repo 3b3b294 中，不要覆盖回旧版；请用户重启后从 hinoki-boot.log 第 1268145 行起看新一轮日志。
