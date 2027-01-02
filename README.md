@@ -2492,3 +2492,22 @@ ci59 刷入 p29（并手删 `init.m3xbl.rc`/`m3x_bld`、根补 `/fstab.mt6757`�
 - 提交 `25f89a1` 已 push origin/main；已触发 ci-modules run `53251275723`（模块 `m3x_bootguard`、`init.m3x_bootguard.rc`）
   与整包 run `53251242428`（main=25f89a1），用于验证 AOSP 构建把 bootguard 打进 ROM。
 
+## 2027-01-02 13:35：mods-17 编译成功；fastboot 结论修正
+
+- ci-modules run `53251275723` 已 success，发布 release `mods-17`（`m3x-modules.tar.gz`）：内含 AOSP 编译的
+  `out/systemfiles/bin/m3x_bootguard`（20,088B，aarch64 动态 ELF，md5 `9715e843bc14f453ace85b921778501b`）与
+  `out/systemfiles/vendor/etc/init/init.m3x_bootguard.rc`（md5 `f31bf5f6128cd32236fb1d667816ca6a`），证明
+  `device.mk` / `rootdir/Android.mk` 接线可被 AOSP 正常编入整包。整包 run `53251242428` 仍在 `Build lineage-17.1`（in_progress）。
+- 修正 12:58 的 fastboot 结论：`fastboot boot` 返回的 `Booting OKAY` 不可靠（疑为此前 `getvar all | head` 提前退出遗留的
+  USB 响应被下一个 fastboot 进程误读）。本轮用原始 `recovery-ci59.img`、`recovery-stockk-v2.img` 及去掉
+  `skip_initramfs` 的复测镜像分别执行 `fastboot boot`，设备均返回 `Booting FAILED (remote: 'unknown command')`，
+  说明该 LK 不支持 `boot` 命令；且 `recovery-ci59.img` 的 cmdline 带 `skip_initramfs root=/dev/mmcblk0p29`，即使
+  `boot` 可用也会被内核 `do_skip_initramfs` 跳过 ramdisk 而进 p29 系统，不会进 recovery。
+- `fastboot flash` 的 `Permission Denied!` 为 Meizu LK flash 安全校验拦截；`fastboot fetch`/`oem help`/`flashing` 均
+  不支持。设备侧进入 recovery 只剩实体键途径（关机/重启后按音量上+电源；当前 fastboot 真机需用户按键）。
+- 已启动 Mac 后台 watcher（`/private/tmp/m3x-bootguard/watch_and_deploy.sh` → `/private/tmp/m3x-bootguard/watch.log`）：
+  每 3s 轮询 `adb get-state`，一旦为 `recovery` 自动执行
+  `tools/bootguard/deploy_recovery.sh --boot-image dist/boot-ci59.img`，部署成功后继续等 `device` 状态抓取
+  `sys.boot_completed`、`dmesg | grep m3x_bootguard`、`/cache/m3x_bootguard/boot_ok.txt` 与 `--selftest` 结果。
+  设备进 recovery 后无需人工再敲部署命令。
+

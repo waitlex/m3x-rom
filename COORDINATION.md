@@ -432,3 +432,13 @@
   `fastboot boot dist/recovery-ci59.img` → OKAY 但设备仍在 fastboot。**未执行任何重启动作；p25/bootguard 尚未落盘。**
   其他会话不要覆盖 dist/boot-ci59.img、dist/bootguard/、tools/bootguard/；设备进 recovery 后跑上述部署脚本再让用户手动重启验证。
   提交 `25f89a1` 已 push；ci-modules run `53251275723`（m3x_bootguard + init.m3x_bootguard.rc）、整包 run `53251242428` 已触发。
+
+- 开机卡住自动进 recovery 会话 2027-01-02 13:35（mods-17 成功 + fastboot 结论修正）：
+  ci-modules `53251275723` success → release `mods-17` 含 AOSP 编译 `m3x_bootguard`（20,088B md5 9715e843…）与
+  `init.m3x_bootguard.rc`（md5 f31bf5f6…）；整包 `53251242428` 仍在 Build 步骤。
+  `fastboot boot` 经原始/stockk/去 skip_initramfs 三镜像复测均 `FAILED (remote: 'unknown command')`，LK 不支持 boot；
+  此前 `Booting OKAY` 不可靠（疑为 `getvar all | head` 遗留响应误读）；`recovery-ci59.img` cmdline 含 skip_initramfs，
+  即便 boot 可用也会跳过 ramdisk 进 p29。`fastboot flash` Permission Denied 为 Meizu LK 安全校验拦截，`fetch`/`oem` 不可用。
+  当前设备仍在 fastboot，需实体键进 recovery。Mac 后台 watcher 已启动（`/private/tmp/m3x-bootguard/watch_and_deploy.sh`，
+  日志 `/private/tmp/m3x-bootguard/watch.log`）：检测到 `adb get-state=recovery` 即自动运行
+  `tools/bootguard/deploy_recovery.sh --boot-image dist/boot-ci59.img`，随后检测 `device` 抓 bootguard 验证输出。

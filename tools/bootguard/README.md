@@ -64,6 +64,10 @@ host/device md5 对比 → `sync`/`umount`；给了 `--boot-image` 时再备份 
 
 ## 2027-01-02 状态
 
-- 代码已进 device 树；设备在 fastboot 时 `fastboot flash boot dist/boot-ci59.img` 被 LK 拒绝
-  （`FAILED (remote: 'Permission Denied!')`），`fastboot boot dist/recovery-ci59.img` 返回 OKAY 但设备仍在 fastboot。
-  p25 仍是旧 k354，boot-ci59 与 bootguard 尚未落到设备；等设备进 recovery 后跑上面的部署脚本。
+- 代码已进 device 树；ci-modules `53251275723` success，release `mods-17` 已产出 AOSP 编译的 `m3x_bootguard`
+  （20,088B，md5 `9715e843bc14f453ace85b921778501b`）与 `init.m3x_bootguard.rc`（md5 `f31bf5f6128cd32236fb1d667816ca6a`）。
+- 设备在 fastboot 时 `fastboot flash boot dist/boot-ci59.img` 被 LK 拒绝（`FAILED (remote: 'Permission Denied!')`）；
+  `fastboot boot` 经三镜像复测均 `FAILED (remote: 'unknown command')`（LK 不支持 boot；此前 `Booting OKAY`
+  疑为此前 `getvar all | head` 遗留响应误读），`recovery-ci59.img` 自身 cmdline 还带 `skip_initramfs root=/dev/mmcblk0p29`。
+  p25 仍是旧 k354，boot-ci59 与 bootguard 尚未落到设备；设备进 recovery 后跑上面的部署脚本（Mac 后台 watcher 已挂，
+  检测到 recovery 自动部署）。
