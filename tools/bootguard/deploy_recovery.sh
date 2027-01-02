@@ -73,5 +73,15 @@ fi
 RC=${PIPESTATUS[0]}
 [ "$RC" -eq 0 ] || fail "device_install.sh failed rc=$RC"
 
+# Keep the p25 backup on the host (recovery /tmp is RAM and is lost after boot).
+if [ -n "$BOOT_IMG" ]; then
+    BK="$ROOT/dist/bootguard/p25-backup-$(date +%Y%m%d-%H%M%S).img"
+    if "$ADB" -s "$SERIAL" pull /tmp/bootguard/p25-backup.img "$BK" >>"$LOG" 2>&1 && [ -s "$BK" ]; then
+        log "host p25 backup: $BK md5=$(md5 -q "$BK" 2>/dev/null || md5sum "$BK" | awk '{print $1}')"
+    else
+        log "WARN: could not pull p25 backup from /tmp/bootguard/p25-backup.img"
+    fi
+fi
+
 log "DEPLOY_OK"
 log "Verify in recovery: /tmp/bootguard (script) - after boot: logcat -d | grep m3x_bootguard, ls /cache/m3x_bootguard, getprop persist.m3x.bootguard.timeout"
