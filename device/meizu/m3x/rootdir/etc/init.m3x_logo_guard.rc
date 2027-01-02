@@ -1,0 +1,15 @@
+# m3x_logo_guard: shell fallback for the boot-stall watchdog.
+# Starts at early-init, waits for sys.boot_completed; if still unset after
+# persist.m3x.bootguard.timeout + 60s, snapshots logs under
+# /cache/m3x_bootguard/ and asks init to enter recovery.
+# Disable with persist.m3x.bootguard.disable=1.
+
+service m3x_logo_guard /system/bin/sh /system/bin/m3x_logo_guard.sh
+    class core
+    user root
+    group root system log
+    oneshot
+    disabled
+
+on early-init
+    start m3x_logo_guard

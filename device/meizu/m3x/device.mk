@@ -55,6 +55,8 @@ PRODUCT_PACKAGES += \
     init.mal.rc \
     init.m3x_wifid.rc \
     init.m3x_bootguard.rc \
+    init.m3x_logo_guard.rc \
+    m3x_logo_guard.sh \
     init.m3xims.rc \
     m3x_wifid \
     m3x_bootguard \
