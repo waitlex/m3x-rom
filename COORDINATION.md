@@ -442,3 +442,16 @@
   当前设备仍在 fastboot，需实体键进 recovery。Mac 后台 watcher 已启动（`/private/tmp/m3x-bootguard/watch_and_deploy.sh`，
   日志 `/private/tmp/m3x-bootguard/watch.log`）：检测到 `adb get-state=recovery` 即自动运行
   `tools/bootguard/deploy_recovery.sh --boot-image dist/boot-ci59.img`，随后检测 `device` 抓 bootguard 验证输出。
+
+- 开机卡住自动进 recovery 会话 2027-01-02 13:50（Watchdog 根因 + power HAL 缺包修复 `a4a82db`）：
+  从 `/private/tmp/boot_new.log` 定位每 71s 杀 system_server 的根因：main 线程卡在
+  `ActivityManagerService.<init> → ProcessStats.<init> → Debug.getMemoryInfo`，该 native 调用先读 smaps 再走
+  libmemtrack HIDL `IMemtrack/default`；device manifest 声明了 memtrack 但 p29 缺 `memtrack.mt6757.so`，服务
+  `vendor.memtrack-hal-1-0 exited status 1`（804 次 `Could not find ... IMemtrack/default`）→ getService 无限等待 → Watchdog 60s 杀。
+  mods-16 的 `/system/vendor/lib(64)/hw/memtrack.mt6757.so` 正是补这一环，开机后应看 Watchdog 循环消失。
+  同类问题：manifest 声明 `IPower/default` 但 PRODUCT_PACKAGES 只有接口库 `android.hardware.power@1.0`，没有服务包，
+  `IPower/default` 被等 805 次（`vendor.power-hal-1-0` 从未 start），`IPowerStats/default` 等 13 次。
+  已在 `device/meizu/m3x/device.mk` 加入 `android.hardware.power@1.0-service`（passthrough，加载 vendor power.mt6757.so）
+  与 `android.hardware.power.stats@1.0-service.mock`（带 interface/vintf 片段），提交 `a4a82db` 已 push；
+  整包 run `53255361503`（head a4a82db，queued）与旧 run `53251242428`（head 25f89a1，in_progress）并行。
+  设备仍 fastboot，watcher pid 69643 运行中；等实体键进 recovery 自动部署 bootguard+boot-ci59（部署脚本判据不变）。

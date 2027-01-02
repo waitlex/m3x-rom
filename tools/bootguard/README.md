@@ -71,3 +71,8 @@ host/device md5 对比 → `sync`/`umount`；给了 `--boot-image` 时再备份 
   疑为此前 `getvar all | head` 遗留响应误读），`recovery-ci59.img` 自身 cmdline 还带 `skip_initramfs root=/dev/mmcblk0p29`。
   p25 仍是旧 k354，boot-ci59 与 bootguard 尚未落到设备；设备进 recovery 后跑上面的部署脚本（Mac 后台 watcher 已挂，
   检测到 recovery 自动部署）。
+- `a4a82db` 补 power HAL 打包：`device.mk` 新增 `android.hardware.power@1.0-service` 与
+  `android.hardware.power.stats@1.0-service.mock`。依据：boot_new.log 中 `IPower/default` 等 805 次、
+  `IPowerStats/default` 等 13 次，manifest 声明了 power 1.0 但此前只打接口库，`vendor.power-hal-1-0` 从未启动。
+  同一日志确认 system_server 每 71s 被 Watchdog 杀的卡点是 `Debug.getMemoryInfo → libmemtrack → IMemtrack/default`
+  服务缺失（804 次），mods-16 的 `memtrack.mt6757.so` 即修复该点；新整包 run `53255361503` 同时包含 bootguard 与 power 修复。
