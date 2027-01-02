@@ -2466,3 +2466,27 @@ ci59 刷入 p29（并手删 `init.m3xbl.rc`/`m3x_bld`、根补 `/fstab.mt6757`�
 - 01-02 文档整理时复查 `adb devices` 已无 M92QACPTWY3CB（设备已不在 adb 列表），无新增设备侧日志；待设备回连后继续验证。
 - 同日本项目完成记忆与文档全面更新（`.workbuddy/memory/2026-12-24.md` … `2027-01-02.md` 补全；README/COORDINATION/tools 文档同步，文档提交不触发整包构建）。
 
+## 2027-01-02 12:58：开机卡住自动进 recovery 后手（m3x_bootguard，ROM 底层）
+
+- 背景：设备从 recovery 重启后卡启动、USB 掉线，用户按键进 fastboot；p29=ci59+mods-16，p25=k354。
+- 新增 `device/meizu/m3x/bootguard/{m3x_bootguard.c,Android.mk}`（模块 `m3x_bootguard`，`device.mk` 的 PRODUCT_PACKAGES 已加）
+  与 `device/meizu/m3x/rootdir/etc/init.m3x_bootguard.rc`（经 `rootdir/Android.mk` 装 `/system/vendor/etc/init/`；
+  `on early-init` 启动，`oneshot`、root）。
+- 逻辑：等 `sys.boot_completed=1`；超时（默认 240s，`persist.m3x.bootguard.timeout` clamp 45..1800；
+  `persist.m3x.bootguard.disable=1` 关闭）→ 抓 `logcat/dmesg/getprop` 到 `/cache/m3x_bootguard/`
+  （fallback `/data/misc/m3x_bootguard/`）→ `setprop sys.powerctl reboot,recovery`，5s 未生效再
+  `reboot(LINUX_REBOOT_CMD_RESTART2, "recovery")`；开机成功写 `boot_ok.txt` 并清零 attempts。
+- kernel-318 路径已核对：`machine_restart(cmd)` → `arch_reset`（`drivers/watchdog/mediatek/wdk/wd_api.c`，
+  `.config`: `CONFIG_MTK_WATCHDOG=y`、`CONFIG_MTK_RTC=y`）→ `rtc_mark_recovery()` → LK 进 recovery（同 `adb reboot recovery`）。
+- NDK r21e 静态编译产物 `dist/bootguard/m3x_bootguard`（aarch64 静态 ELF，606576B，md5
+  `48773bd686ca52828ce8f84aa1a937a0`；`--selftest` 可打印属性读数）；部署脚本
+  `tools/bootguard/deploy_recovery.sh` + `device_install.sh`（recovery 挂 p29 写 `/system/bin/m3x_bootguard` 与
+  `/system/vendor/etc/init/init.m3x_bootguard.rc`，可选 `--boot-image` 备份并 dd p25 + 回读 md5 校验）。
+- fastboot 实测（12:5x）：`partition-size:boot` = `1000000`；`fastboot flash boot dist/boot-ci59.img` →
+  `Writing 'boot' FAILED (remote: 'Permission Denied!')`；`fastboot boot dist/recovery-ci59.img` 返回 `OKAY`，
+  但 30s 后 `fastboot devices` 仍在、adb 无设备。未做多动作，设备停在 fastboot；p25 仍 k354，boot-ci59 与
+  bootguard 尚未写入设备。
+- 下一步：设备进 recovery 后执行 `tools/bootguard/deploy_recovery.sh --boot-image dist/boot-ci59.img`，再让用户手动重启；
+  开机后验证 `dmesg | grep m3x_bootguard`、`getprop init.svc.m3x_bootguard`、`ls /cache/m3x_bootguard`，并从
+  `/mnt/cache/hinoki-boot.log` 第 1268145 行起核对 mods-16 后是否过 system_server/Watchdog。
+

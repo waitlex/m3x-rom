@@ -54,8 +54,10 @@ PRODUCT_PACKAGES += \
     init.rilproxy-mal.rc \
     init.mal.rc \
     init.m3x_wifid.rc \
+    init.m3x_bootguard.rc \
     init.m3xims.rc \
     m3x_wifid \
+    m3x_bootguard \
     m3x_mobiled \
     imspa_cli_new \
     M3xImsService \

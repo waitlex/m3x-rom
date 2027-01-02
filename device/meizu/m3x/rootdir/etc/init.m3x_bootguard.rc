@@ -1,0 +1,17 @@
+# m3x_bootguard: boot-stall watchdog (ROM-level fallback).
+# If sys.boot_completed does not become 1 within
+# persist.m3x.bootguard.timeout seconds (default 240), it snapshots
+# logcat/dmesg to /cache/m3x_bootguard/ and reboots into recovery:
+# sys.powerctl=reboot,recovery -> init shutdown -> kernel RESTART2 "recovery"
+# -> MTK restart handler rtc_mark_recovery() -> LK boots recovery image.
+# Disable temporarily with: setprop persist.m3x.bootguard.disable 1
+
+service m3x_bootguard /system/bin/m3x_bootguard
+    class core
+    user root
+    group root system log
+    oneshot
+    disabled
+
+on early-init
+    start m3x_bootguard

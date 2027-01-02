@@ -419,3 +419,15 @@
   §2 第 5 条改为 p29 写入规范（运行态 remount 仅 page cache；持久改动走 recovery 挂 p29；eMMC WP 复位需 `cat /proc/msdc_debug`）。
   项目记忆 `.workbuddy/memory/2026-12-24.md` … `2027-01-02.md` 已补齐，README 顶部状态与 01-01 14:52 后全部开机修复记录已同步（文档提交 `3e4cf87`，main HEAD；代码 HEAD 仍 `3b3b294`）。
   **下一步**：用户手动重启后看是否过 system_server/Watchdog 进入系统；若通过，重新触发整包构建（把 3b3b294 及之前全部 ROM 底层修复打进新 zip）并整体刷机；rild `RIL_Init` 问题、mBack k357 重做、p119 部署待后续会话。
+
+- 开机卡住自动进 recovery 会话 2027-01-02 12:58（新增 `m3x_bootguard`，未部署）：
+  设备在 fastboot（M92QACPTWY3CB；p29=ci59+mods-16，p25=k354）。新增 ROM 底层后手：
+  `device/meizu/m3x/bootguard/{m3x_bootguard.c,Android.mk}` + `rootdir/etc/init.m3x_bootguard.rc`（装 vendor init，`on early-init` 启动），
+  超时未等到 `sys.boot_completed=1`（默认 240s，`persist.m3x.bootguard.timeout` 可调 45..1800，`persist.m3x.bootguard.disable=1` 关闭）
+  → 日志写 `/cache/m3x_bootguard/` → `sys.powerctl reboot,recovery`，5s 未生效再 raw `reboot(RESTART2,"recovery")`
+  （kernel-318 `arch_reset` → `rtc_mark_recovery`，已核对 `.config` CONFIG_MTK_WATCHDOG=y / CONFIG_MTK_RTC=y）。
+  NDK 静态二进制 `dist/bootguard/m3x_bootguard`（md5 `48773bd686ca52828ce8f84aa1a937a0`）；recovery 部署脚本
+  `tools/bootguard/deploy_recovery.sh`（可带 `--boot-image dist/boot-ci59.img`，备份 p25 后 dd + 回读 md5）。
+  fastboot 实测：`fastboot flash boot dist/boot-ci59.img` → `FAILED (remote: 'Permission Denied!')`；
+  `fastboot boot dist/recovery-ci59.img` → OKAY 但设备仍在 fastboot。**未执行任何重启动作；p25/bootguard 尚未落盘。**
+  其他会话不要覆盖 dist/boot-ci59.img、dist/bootguard/、tools/bootguard/；设备进 recovery 后跑上述部署脚本再让用户手动重启验证。
