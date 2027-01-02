@@ -199,6 +199,8 @@ PRODUCT_COPY_FILES += \
 # ------------------------------------------------------------------------------
 PRODUCT_PACKAGES += \
     android.hardware.power@1.0 \
+    android.hardware.power@1.0-service \
+    android.hardware.power.stats@1.0-service.mock \
     android.hardware.thermal@1.0-impl \
     android.hardware.thermal@1.0-service \
     android.hardware.usb@1.0 \
