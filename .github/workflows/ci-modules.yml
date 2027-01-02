@@ -1,6 +1,8 @@
 name: Build selected A10 modules (bring-up helpers)
 
 on:
+  push:
+    branches: [ fix/power-hal-impl ]
   workflow_dispatch:
     inputs:
       modules:
@@ -78,7 +80,7 @@ jobs:
           source build/envsetup.sh
           lunch lineage_m3x-userdebug
           mkdir -p "$RUNNER_TEMP/out"
-          for m in ${{ inputs.modules }}; do
+          for m in ${{ inputs.modules || 'android.hardware.power@1.0-impl' }}; do
             echo "=== building $m ==="
             m -j"$(nproc)" "$m" 2>&1 | tail -30
           done
@@ -87,7 +89,7 @@ jobs:
           # in symbols/system/, so prefer that copy for bring-up inspection.
           P="out/target/product/m3x"
           for d in lib lib64 bin etc framework vendor; do
-            for m in ${{ inputs.modules }}; do
+            for m in ${{ inputs.modules || 'android.hardware.power@1.0-impl' }}; do
               if [ -d "$P/symbols/system/$d" ]; then
                 find "$P/symbols/system/$d" -maxdepth 4 -name "$m*" -type f 2>/dev/null | while read f; do
                   rel=${f#$P/symbols/system/}; mkdir -p "$RUNNER_TEMP/out/modules/$rel"; cp -v "$f" "$RUNNER_TEMP/out/modules/$rel"; done
