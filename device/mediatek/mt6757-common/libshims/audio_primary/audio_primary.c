@@ -16,6 +16,8 @@
  * inert stubs to let audio.primary.mt6757.so load. Loaded via LD_SHIM_LIBS.
  */
 #include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
 
 #define SHIM_EXPORT __attribute__((visibility("default")))
 
@@ -55,6 +57,32 @@ SHIM_EXPORT int32_t _ZN7android11AudioSystem15ReadRefFromRingEPvjS1_(
     (void)datasz;
     (void)vadcControl;
     return 0;
+}
+
+/*
+ * ---- AudioFlinger bring-up deadlock break ----
+ *
+ * libaudio_param_parser.so (inside audio.primary.mt6757.so) calls
+ * audioSystemGetParameters() from isCustXmlEnable() while the HAL is being
+ * opened by audioserver.  The call reaches AudioSystem::getParameters() in
+ * the vendor audio HAL process, whose binder context is /dev/vndbinder, and
+ * waits forever for the framework service 'media.audio_flinger' that never
+ * exists on that context.  audioserver itself is blocked in the openDevice
+ * call, so neither side can proceed.
+ *
+ * The query is only used to decide whether a customer SmartPA XML override
+ * is enabled.  Return an empty property value (and short-circuit the check)
+ * so the HAL keeps its built-in defaults and the openDevice call completes.
+ * These symbols live in libaudio_param_parser.so and are called through its
+ * PLT; libshim_audio_primary.so is loaded before it via LD_SHIM_LIBS.
+ */
+SHIM_EXPORT int isCustXmlEnable(void) {
+    return 0;
+}
+
+SHIM_EXPORT char* audioSystemGetParameters(const char* key) {
+    (void)key;
+    return strdup("");
 }
 
 /*

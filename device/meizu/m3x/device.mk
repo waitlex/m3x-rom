@@ -211,6 +211,7 @@ PRODUCT_PACKAGES += \
     android.hardware.vibrator@1.0-service
 
 PRODUCT_COPY_FILES += \
+    $(DEVICE_PATH)/configs/android.hardware.power.stats@1.0-service.mock.rc:system/vendor/etc/init/android.hardware.power.stats@1.0-service.mock.rc \
     $(COMMON_PATH)/configs/thermal/thermal.conf:system/vendor/etc/.tp/thermal.conf \
     $(COMMON_PATH)/configs/thermal/thermal.off.conf:system/vendor/etc/.tp/thermal.off.conf \
     $(COMMON_PATH)/configs/thermal/.ht120.mtc:system/vendor/etc/.tp/.ht120.mtc \

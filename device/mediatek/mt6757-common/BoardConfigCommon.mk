@@ -189,6 +189,8 @@ TARGET_LD_SHIM_LIBS := \
 	/system/lib64/libaudioflinger.so|libshim_audio_accumulate.so \
 	/system/lib/hw/audio.primary.mt6757.so|libshim_audio_primary.so \
 	/system/lib64/hw/audio.primary.mt6757.so|libshim_audio_primary.so \
+	/system/lib/libaudio_param_parser.so|libshim_audio_primary.so \
+	/system/lib64/libaudio_param_parser.so|libshim_audio_primary.so \
 	/system/lib/libcam_utils.so|libshim_hwc_gfx.so \
 	/system/lib64/libcam_utils.so|libshim_hwc_gfx.so \
 	/system/lib/libcam.common.meizu.so|libshim_hwc_gfx.so \
