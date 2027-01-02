@@ -43,7 +43,8 @@ tools/bootguard/deploy_recovery.sh
 tools/bootguard/deploy_recovery.sh --boot-image dist/boot-ci59.img
 ```
 
-脚本做的是：push 到 `/tmp/bootguard` → 挂载 `/dev/block/mmcblk0p29` 到 `/tmp/p29` → 写
+脚本做的是：push 到 `/tmp/bootguard` → 先跑 `m3x_bootguard --selftest` 确认静态二进制的属性读取正常（输出须含
+`release=<数字>`，否则中止安装）→ 挂载 `/dev/block/mmcblk0p29` 到 `/tmp/p29` → 写
 `/tmp/p29/system/bin/m3x_bootguard`（755）与 `/tmp/p29/system/vendor/etc/init/init.m3x_bootguard.rc`（644）→
 host/device md5 对比 → `sync`/`umount`；给了 `--boot-image` 时再备份 p25 到 `/tmp/bootguard/p25-backup.img`，
 `dd` 写 p25 并回读前 N 字节做 md5 校验。设备侧脚本：`tools/bootguard/device_install.sh`。

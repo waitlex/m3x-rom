@@ -60,8 +60,17 @@ else
     "$ADB" -s "$SERIAL" shell "rm -f /tmp/bootguard/boot.img /tmp/bootguard/p25-backup.img" || true
 fi
 
-"$ADB" -s "$SERIAL" shell "chmod 755 /tmp/bootguard/m3x_bootguard /tmp/bootguard/device_install.sh && sh /tmp/bootguard/device_install.sh" 2>&1 | tee -a "$LOG"
-RC=$?
+# Gate: verify the static binary can read system properties on this build.
+# If it cannot see ro.build.version.release, the watchdog would never observe
+# sys.boot_completed=1 and must not be installed.
+ST=$("$ADB" -s "$SERIAL" shell "chmod 755 /tmp/bootguard/m3x_bootguard && /tmp/bootguard/m3x_bootguard --selftest" 2>&1)
+log "selftest: $ST"
+if ! echo "$ST" | grep -q "release=[0-9]"; then
+    fail "property selftest failed (static __system_property_get returned no release); bootguard NOT installed"
+fi
+
+"$ADB" -s "$SERIAL" shell "sh /tmp/bootguard/device_install.sh" 2>&1 | tee -a "$LOG"
+RC=${PIPESTATUS[0]}
 [ "$RC" -eq 0 ] || fail "device_install.sh failed rc=$RC"
 
 log "DEPLOY_OK"
