@@ -2489,4 +2489,6 @@ ci59 刷入 p29（并手删 `init.m3xbl.rc`/`m3x_bld`、根补 `/fstab.mt6757`�
 - 下一步：设备进 recovery 后执行 `tools/bootguard/deploy_recovery.sh --boot-image dist/boot-ci59.img`，再让用户手动重启；
   开机后验证 `dmesg | grep m3x_bootguard`、`getprop init.svc.m3x_bootguard`、`ls /cache/m3x_bootguard`，并从
   `/mnt/cache/hinoki-boot.log` 第 1268145 行起核对 mods-16 后是否过 system_server/Watchdog。
+- 提交 `25f89a1` 已 push origin/main；已触发 ci-modules run `53251275723`（模块 `m3x_bootguard`、`init.m3x_bootguard.rc`）
+  与整包 run `53251242428`（main=25f89a1），用于验证 AOSP 构建把 bootguard 打进 ROM。
 

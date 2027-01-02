@@ -431,3 +431,4 @@
   fastboot 实测：`fastboot flash boot dist/boot-ci59.img` → `FAILED (remote: 'Permission Denied!')`；
   `fastboot boot dist/recovery-ci59.img` → OKAY 但设备仍在 fastboot。**未执行任何重启动作；p25/bootguard 尚未落盘。**
   其他会话不要覆盖 dist/boot-ci59.img、dist/bootguard/、tools/bootguard/；设备进 recovery 后跑上述部署脚本再让用户手动重启验证。
+  提交 `25f89a1` 已 push；ci-modules run `53251275723`（m3x_bootguard + init.m3x_bootguard.rc）、整包 run `53251242428` 已触发。
